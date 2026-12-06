@@ -69,6 +69,7 @@
   let empresas = [];
   let perfiles = [];
   let oportunidadActual = null;
+  let interesadosActuales = [];
   let puenteOportunidad = null;
   let puenteExcelData = null;
   let puenteArchivoFile = null;
@@ -142,7 +143,12 @@
 
       oportunidades = verTodoCRM
         ? todasOps
-        : todasOps.filter((op) => op.responsable_id === usuarioActualId || op.creado_por === usuarioActualId);
+        : todasOps.filter(
+            (op) =>
+              op.responsable_id === usuarioActualId ||
+              op.creado_por === usuarioActualId ||
+              (Array.isArray(op.interesados) && op.interesados.includes(usuarioActualId))
+          );
       clientes = resCli.data || [];
       empresas = resEmp.data || [];
       perfiles = resProf.data || [];
@@ -243,7 +249,10 @@
         (op.contacto_nombre || "").toLowerCase().includes(texto) ||
         (op.contacto_telefono || "").toLowerCase().includes(texto);
       const coincideServ = !serv || op.tipo_servicio === serv;
-      const coincideResp = !resp || op.responsable_id === resp;
+      const coincideResp =
+        !resp ||
+        op.responsable_id === resp ||
+        (Array.isArray(op.interesados) && op.interesados.includes(resp));
       return coincideTexto && coincideServ && coincideResp;
     });
   }
@@ -703,6 +712,9 @@
     document.getElementById("drawer-probabilidad").value = prob;
     document.getElementById("drawer-probabilidad-badge").textContent = `${prob}%`;
 
+    interesadosActuales = Array.isArray(op.interesados) ? [...new Set(op.interesados.filter(Boolean))] : [];
+    renderInteresadosDrawer();
+
     actualizarEstadoBanners(op);
 
     // Cargar historial de actividades
@@ -724,7 +736,43 @@
     setTimeout(() => {
       backdrop.classList.add("hidden");
       oportunidadActual = null;
+      interesadosActuales = [];
     }, 200);
+  }
+
+  function renderInteresadosDrawer() {
+    const listaEl = document.getElementById("drawer-interesados-lista");
+    const selEl = document.getElementById("drawer-interesado-select");
+    const mapaPerfiles = new Map(perfiles.map((p) => [p.id, p.nombre_completo || "Usuario"]));
+
+    if (listaEl) {
+      listaEl.innerHTML = interesadosActuales.length
+        ? interesadosActuales
+            .map((uid) => {
+              const nombre = mapaPerfiles.get(uid) || "Usuario";
+              return `<span class="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-800">
+                ${escapeHtml(nombre)}
+                <button type="button" data-quitar-interesado="${escapeHtml(uid)}" aria-label="Quitar a ${escapeHtml(nombre)}" class="ml-0.5 rounded-full text-blue-600 hover:bg-blue-100 hover:text-blue-900 px-1">×</button>
+              </span>`;
+            })
+            .join("")
+        : `<span class="text-[11px] text-gray-400">Sin usuarios interesados vinculados.</span>`;
+    }
+
+    if (selEl) {
+      const disponibles = perfiles.filter((p) => !interesadosActuales.includes(p.id));
+      selEl.innerHTML =
+        `<option value="">Agregar usuario interesado...</option>` +
+        disponibles.map((p) => `<option value="${p.id}">${escapeHtml(p.nombre_completo || "Usuario")}</option>`).join("");
+      selEl.value = "";
+    }
+  }
+
+  function agregarInteresado(uid) {
+    const limpio = String(uid || "").trim();
+    if (!limpio || interesadosActuales.includes(limpio)) return;
+    interesadosActuales.push(limpio);
+    renderInteresadosDrawer();
   }
 
   function actualizarEstadoBanners(op) {
@@ -1154,28 +1202,47 @@
       const contacto_id = esUuid ? contactoRaw : null;
       const contacto_nombre = esUuid ? null : (contactoRaw || null);
 
-      const { error } = await window.sb
+      const payloadUpdate = {
+        titulo,
+        etapa,
+        cliente_id,
+        contacto_id,
+        contacto_nombre,
+        contacto_telefono,
+        responsable_id,
+        tipo_servicio,
+        prioridad,
+        fecha_cierre_estimada,
+        descripcion,
+        motivo_perdida,
+        valor_estimado,
+        probabilidad,
+        interesados: [...interesadosActuales],
+        updated_at: new Date().toISOString(),
+      };
+
+      let { error } = await window.sb
         .from("crm_oportunidades")
-        .update({
-          titulo,
-          etapa,
-          cliente_id,
-          contacto_id,
-          contacto_nombre,
-          contacto_telefono,
-          responsable_id,
-          tipo_servicio,
-          prioridad,
-          fecha_cierre_estimada,
-          descripcion,
-          motivo_perdida,
-          valor_estimado,
-          probabilidad,
-          updated_at: new Date().toISOString(),
-        })
+        .update(payloadUpdate)
         .eq("id", oportunidadActual.id);
 
+      let avisoMigracionPendiente = false;
+      if (error) {
+        const msgErr = `${error.code || ""} ${error.message || ""} ${error.details || ""}`.toLowerCase();
+        if (msgErr.includes("interesados") || msgErr.includes("42703") || msgErr.includes("pgrst204")) {
+          const { interesados: _omit, ...payloadSinInteresados } = payloadUpdate;
+          const retry = await window.sb
+            .from("crm_oportunidades")
+            .update(payloadSinInteresados)
+            .eq("id", oportunidadActual.id);
+          error = retry.error;
+          if (!error) avisoMigracionPendiente = true;
+        }
+      }
+
       if (error) throw error;
+
+      oportunidadActual.interesados = avisoMigracionPendiente ? oportunidadActual.interesados || [] : [...interesadosActuales];
 
       if (ETAPAS_AUTO_PREVENTA.includes(etapa)) {
         await asegurarOfertaPreventa(
@@ -1194,7 +1261,12 @@
         );
       }
 
-      mostrarAviso("Oportunidad actualizada con éxito", "exito");
+      mostrarAviso(
+        avisoMigracionPendiente
+          ? "Cambios guardados. Ejecuta sql/migracion_2026-12_crm_interesados.sql en Supabase para guardar interesados."
+          : "Oportunidad actualizada con éxito",
+        avisoMigracionPendiente ? "info" : "exito"
+      );
       cerrarDrawer();
       cargarDatos();
     } catch (err) {
@@ -1907,6 +1979,21 @@
 
     // Registrar actividad en bitácora
     document.getElementById("btn-agregar-actividad")?.addEventListener("click", agregarActividad);
+
+    // Interesados (Seguimiento)
+    document.getElementById("drawer-interesado-select")?.addEventListener("change", (e) => {
+      if (e.target.value) agregarInteresado(e.target.value);
+    });
+    document.getElementById("btn-agregar-interesado")?.addEventListener("click", () => {
+      agregarInteresado(document.getElementById("drawer-interesado-select")?.value);
+    });
+    document.getElementById("drawer-interesados-lista")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-quitar-interesado]");
+      if (!btn) return;
+      const uid = btn.dataset.quitarInteresado;
+      interesadosActuales = interesadosActuales.filter((x) => x !== uid);
+      renderInteresadosDrawer();
+    });
 
     // Modal Crear Oportunidad
     const modalNuevo = document.getElementById("modal-nuevo");
