@@ -8,6 +8,7 @@
   const usuarioActualId = session?.user?.id;
   const rolNorm = typeof normalizarRol === "function" ? normalizarRol(profile?.rol) : (profile?.rol || "proyectos");
   const esComercialSolo = rolNorm === "comercial";
+  const puedeEnviarAProyecto = ["comercial", "jefe_comercial", "super_usuario", "directivo"].includes(rolNorm);
 
   const ESTADOS = {
     levantamiento: { label: "Visita / Levantamiento", color: "bg-slate-500", badge: "bg-slate-100 text-slate-800", comercial: true },
@@ -411,22 +412,29 @@
   }
 
   function pintarBannerProyectoOferta(o) {
+    const banner = document.getElementById("drawer-banner-proyecto");
     const infoEl = document.getElementById("drawer-oferta-proy-info");
     const btnEnviar = document.getElementById("btn-oferta-enviar-proyecto");
     const linkProy = document.getElementById("link-oferta-proyecto");
     const proyId = obtenerProyectoIdDeOferta(o);
+    const linkedOp = obtenerOportunidadDeOferta(o);
+    const esGanada = linkedOp?.etapa === "ganada";
     if (!infoEl || !btnEnviar || !linkProy) return;
     if (proyId) {
+      if (banner) banner.classList.remove("hidden");
       infoEl.textContent = "Esta oferta ya fue convertida en un proyecto operativo.";
       btnEnviar.classList.add("hidden");
       linkProy.href = `proyecto-detalle.html?id=${proyId}`;
       linkProy.classList.remove("hidden");
       linkProy.classList.add("inline-flex");
-    } else {
+    } else if (esGanada && puedeEnviarAProyecto) {
+      if (banner) banner.classList.remove("hidden");
       infoEl.textContent = "Crea el proyecto operativo en 1 paso importando el Excel de cotización y documentos de cierre.";
       btnEnviar.classList.remove("hidden");
       linkProy.classList.add("hidden");
       linkProy.classList.remove("inline-flex");
+    } else {
+      if (banner) banner.classList.add("hidden");
     }
   }
 
@@ -930,6 +938,10 @@
     const proyExistente = obtenerProyectoIdDeOferta(ofertaActual);
     if (proyExistente) {
       mostrarAviso("Esta oferta ya fue convertida en proyecto.", "info");
+      return;
+    }
+    if (!puedeEnviarAProyecto || obtenerOportunidadDeOferta(ofertaActual)?.etapa !== "ganada") {
+      mostrarAviso("Solo el área comercial puede enviar a Proyecto cuando la oportunidad está en Cerrado Ganado.", "error");
       return;
     }
     puenteExcelData = null;

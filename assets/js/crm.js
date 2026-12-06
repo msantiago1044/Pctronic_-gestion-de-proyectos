@@ -814,28 +814,29 @@
       }
     }
 
-    if (op.etapa === "ganada" || proyId) {
+    const puedeEnviarAProyecto = ["comercial", "jefe_comercial", "super_usuario", "directivo"].includes(rolNorm);
+
+    if (proyId) {
       bannerGanada.classList.remove("hidden");
-      if (proyId) {
-        btnConvertir.classList.add("hidden");
-        if (linkVerProyecto) {
-          linkVerProyecto.href = `proyecto-detalle.html?id=${encodeURIComponent(proyId)}`;
-          linkVerProyecto.classList.remove("hidden");
-          linkVerProyecto.classList.add("inline-flex");
-        }
-        infoProyecto.innerHTML = `
+      btnConvertir.classList.add("hidden");
+      if (linkVerProyecto) {
+        linkVerProyecto.href = `proyecto-detalle.html?id=${encodeURIComponent(proyId)}`;
+        linkVerProyecto.classList.remove("hidden");
+        linkVerProyecto.classList.add("inline-flex");
+      }
+      infoProyecto.innerHTML = `
           ✅ <strong>Proyecto creado:</strong> Ya está en ejecución como 
           <a href="proyecto-detalle.html?id=${encodeURIComponent(proyId)}" class="underline font-bold text-emerald-900">
             ${escapeHtml(op.proyectos?.nombre || "Ver Proyecto")} →
           </a>`;
-      } else {
-        btnConvertir.classList.remove("hidden");
-        if (linkVerProyecto) {
-          linkVerProyecto.classList.add("hidden");
-          linkVerProyecto.classList.remove("inline-flex");
-        }
-        infoProyecto.textContent = "Esta cotización ha sido adjudicada. Puedes pasarla a ejecución operativa en el módulo de Proyectos con un solo clic.";
+    } else if (op.etapa === "ganada" && puedeEnviarAProyecto) {
+      bannerGanada.classList.remove("hidden");
+      btnConvertir.classList.remove("hidden");
+      if (linkVerProyecto) {
+        linkVerProyecto.classList.add("hidden");
+        linkVerProyecto.classList.remove("inline-flex");
       }
+      infoProyecto.textContent = "Esta cotización ha sido adjudicada. Puedes pasarla a ejecución operativa en el módulo de Proyectos con un solo clic.";
     } else {
       bannerGanada.classList.add("hidden");
     }
