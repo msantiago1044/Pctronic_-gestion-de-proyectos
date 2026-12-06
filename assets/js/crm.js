@@ -1984,9 +1984,6 @@
     document.getElementById("drawer-interesado-select")?.addEventListener("change", (e) => {
       if (e.target.value) agregarInteresado(e.target.value);
     });
-    document.getElementById("btn-agregar-interesado")?.addEventListener("click", () => {
-      agregarInteresado(document.getElementById("drawer-interesado-select")?.value);
-    });
     document.getElementById("drawer-interesados-lista")?.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-quitar-interesado]");
       if (!btn) return;
