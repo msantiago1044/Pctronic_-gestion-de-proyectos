@@ -112,15 +112,18 @@
           <input id="d-porcentaje-ica" type="number" step="0.01" min="0" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
         </div>
         <div>
-          <label class="mb-1 block text-xs font-medium text-gray-700">Monto mínimo</label>
-          <input id="d-monto-minimo" type="number" step="1" min="0" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+          <label for="d-monto-minimo" class="mb-1 block text-xs font-medium text-gray-700">Monto mínimo ($ COP)</label>
+          <input id="d-monto-minimo" type="text" inputmode="decimal" placeholder="0" class="input-moneda block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
         </div>
       </div>
 
       <div id="d-sec-contratista" class="hidden rounded-lg border border-amber-200 bg-amber-50/40 p-3 grid gap-3 sm:grid-cols-3">
         <div>
-          <label class="mb-1 block text-xs font-medium text-gray-700">Especialidad</label>
-          <input id="d-especialidad" type="text" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+          <label for="d-especialidad" class="mb-1 block text-xs font-medium text-gray-700">Especialidad</label>
+          <select id="d-especialidad" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary">
+            <option value="">Seleccionar especialidad...</option>
+          </select>
+          <input id="d-especialidad-otra" type="text" placeholder="Especificar especialidad..." class="mt-2 hidden block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
         </div>
         <div>
           <label class="mb-1 block text-xs font-medium text-gray-700">Tipo de persona</label>

@@ -22,8 +22,15 @@
   const secCont = document.getElementById("d-sec-contratista");
   const selCategoria = document.getElementById("d-categoria");
   const inputCategoriaOtra = document.getElementById("d-categoria-otra");
+  const selEspecialidad = document.getElementById("d-especialidad");
+  const inputEspecialidadOtra = document.getElementById("d-especialidad-otra");
 
   inicializarSelectCategoriaProveedor(selCategoria, inputCategoriaOtra);
+  inicializarSelectCatalogoTexto(selEspecialidad, inputEspecialidadOtra, {
+    base: ESPECIALIDADES_CONTRATISTA,
+    placeholder: "Seleccionar especialidad...",
+  });
+  if (typeof activarCamposMoneda === "function") activarCamposMoneda();
 
   function toggleSecciones() {
     secProv.classList.toggle("hidden", !chkProv.checked);
@@ -53,9 +60,12 @@
     document.getElementById("d-aplica-retencion").checked = !!tercero.aplica_retencion;
     document.getElementById("d-porcentaje-retencion").value = tercero.porcentaje_retencion ?? 0;
     document.getElementById("d-porcentaje-ica").value = tercero.porcentaje_ica ?? 0;
-    document.getElementById("d-monto-minimo").value = tercero.monto_minimo_retencion ?? 0;
+    establecerValorMoneda(document.getElementById("d-monto-minimo"), tercero.monto_minimo_retencion ?? 0);
 
-    document.getElementById("d-especialidad").value = tercero.especialidad || "";
+    asignarValorSelectCatalogoTexto(selEspecialidad, tercero.especialidad || "", inputEspecialidadOtra, {
+      base: ESPECIALIDADES_CONTRATISTA,
+      placeholder: "Seleccionar especialidad...",
+    });
     document.getElementById("d-tipo-persona").value = tercero.tipo_persona || "empresa";
     document.getElementById("d-declarante-renta").checked = !!tercero.es_declarante_renta;
 
@@ -71,7 +81,7 @@
 
     const pctRet = Number(document.getElementById("d-porcentaje-retencion").value || 0);
     const pctIca = Number(document.getElementById("d-porcentaje-ica").value || 0);
-    const montoMin = Number(document.getElementById("d-monto-minimo").value || 0);
+    const montoMin = valorMoneda(document.getElementById("d-monto-minimo"));
     if (!Number.isFinite(pctRet) || pctRet < 0 || pctRet > 100) {
       return mostrarAviso("El porcentaje de retención debe estar entre 0 y 100", "error");
     }
@@ -97,7 +107,7 @@
       porcentaje_retencion: pctRet,
       porcentaje_ica: pctIca,
       monto_minimo_retencion: montoMin,
-      especialidad: document.getElementById("d-especialidad").value.trim() || null,
+      especialidad: leerValorSelectCatalogoTexto(selEspecialidad, inputEspecialidadOtra),
       tipo_persona: document.getElementById("d-tipo-persona").value || "empresa",
       es_declarante_renta: document.getElementById("d-declarante-renta").checked,
       cliente_id: tercero.cliente_id || null,

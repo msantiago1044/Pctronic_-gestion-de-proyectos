@@ -223,10 +223,26 @@ const CATEGORIAS_PROVEEDOR = [
   "Otro",
 ];
 
-function obtenerOpcionesCategoriaProveedor(extras = []) {
+const ESPECIALIDADES_CONTRATISTA = [
+  "CCTV",
+  "CCTV, Cableado y Tubería EMT",
+  "Control de Acceso",
+  "Seguridad Electrónica",
+  "Cableado Estructurado",
+  "Eléctrico",
+  "Líder Cuadrilla Eléctrica",
+  "Obra Civil",
+  "Alarmas e Incendio",
+  "Redes y Telecomunicaciones",
+  "Domótica y Automatización",
+  "Mantenimiento General",
+  "Otro",
+];
+
+function obtenerOpcionesCatalogoTexto(base = CATEGORIAS_PROVEEDOR, extras = []) {
   const vistas = new Set();
   const resultado = [];
-  for (const item of [...CATEGORIAS_PROVEEDOR.filter((c) => c !== "Otro"), ...(extras || [])]) {
+  for (const item of [...(base || []).filter((c) => c !== "Otro"), ...(extras || [])]) {
     const limpio = String(item || "").trim();
     if (!limpio) continue;
     const clave = limpio.toLowerCase();
@@ -238,11 +254,15 @@ function obtenerOpcionesCategoriaProveedor(extras = []) {
   return resultado;
 }
 
-function inicializarSelectCategoriaProveedor(selectEl, extraInputEl = null, extras = []) {
+function inicializarSelectCatalogoTexto(
+  selectEl,
+  extraInputEl = null,
+  { base = CATEGORIAS_PROVEEDOR, extras = [], placeholder = "Seleccionar..." } = {}
+) {
   if (!selectEl) return;
-  const opciones = obtenerOpcionesCategoriaProveedor(extras);
+  const opciones = obtenerOpcionesCatalogoTexto(base, extras);
   selectEl.innerHTML =
-    `<option value="">Seleccionar categoría...</option>` +
+    `<option value="">${escapeHtml(placeholder)}</option>` +
     opciones.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
 
   if (extraInputEl && !selectEl.dataset.catBound) {
@@ -259,10 +279,11 @@ function inicializarSelectCategoriaProveedor(selectEl, extraInputEl = null, extr
   }
 }
 
-function asignarValorCategoriaProveedor(selectEl, valor, extraInputEl = null, extras = []) {
+function asignarValorSelectCatalogoTexto(selectEl, valor, extraInputEl = null, opcionesCfg = {}) {
   if (!selectEl) return;
+  const { extras = [] } = opcionesCfg;
   if (extras.length > 0 || selectEl.options.length <= 1) {
-    inicializarSelectCategoriaProveedor(selectEl, extraInputEl, extras);
+    inicializarSelectCatalogoTexto(selectEl, extraInputEl, opcionesCfg);
   }
   const limpio = String(valor || "").trim();
   if (!limpio) {
@@ -299,7 +320,7 @@ function asignarValorCategoriaProveedor(selectEl, valor, extraInputEl = null, ex
   selectEl.value = limpio;
 }
 
-function leerValorCategoriaProveedor(selectEl, extraInputEl = null) {
+function leerValorSelectCatalogoTexto(selectEl, extraInputEl = null) {
   const seleccionado = String(selectEl?.value || "").trim();
   if (!seleccionado) return null;
   if (seleccionado === "Otro" && extraInputEl) {
@@ -307,6 +328,30 @@ function leerValorCategoriaProveedor(selectEl, extraInputEl = null) {
     return custom || "Otro";
   }
   return seleccionado;
+}
+
+function obtenerOpcionesCategoriaProveedor(extras = []) {
+  return obtenerOpcionesCatalogoTexto(CATEGORIAS_PROVEEDOR, extras);
+}
+
+function inicializarSelectCategoriaProveedor(selectEl, extraInputEl = null, extras = []) {
+  return inicializarSelectCatalogoTexto(selectEl, extraInputEl, {
+    base: CATEGORIAS_PROVEEDOR,
+    extras,
+    placeholder: "Seleccionar categoría...",
+  });
+}
+
+function asignarValorCategoriaProveedor(selectEl, valor, extraInputEl = null, extras = []) {
+  return asignarValorSelectCatalogoTexto(selectEl, valor, extraInputEl, {
+    base: CATEGORIAS_PROVEEDOR,
+    extras,
+    placeholder: "Seleccionar categoría...",
+  });
+}
+
+function leerValorCategoriaProveedor(selectEl, extraInputEl = null) {
+  return leerValorSelectCatalogoTexto(selectEl, extraInputEl);
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -324,8 +369,15 @@ if (typeof module !== "undefined" && module.exports) {
     ESTADOS_CORTE,
     badgeHtml,
     formatearMiles,
+    valorMoneda,
+    establecerValorMoneda,
     formatearWhileTyping,
     CATEGORIAS_PROVEEDOR,
+    ESPECIALIDADES_CONTRATISTA,
+    obtenerOpcionesCatalogoTexto,
+    inicializarSelectCatalogoTexto,
+    asignarValorSelectCatalogoTexto,
+    leerValorSelectCatalogoTexto,
     obtenerOpcionesCategoriaProveedor,
     inicializarSelectCategoriaProveedor,
     asignarValorCategoriaProveedor,

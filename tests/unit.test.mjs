@@ -422,4 +422,16 @@ test("util.js: categorías de proveedor deduplican extras, mantienen 'Otro' al f
 
   ctx.asignarValorCategoriaProveedor(selectEl, "", extraInput);
   assert.equal(ctx.leerValorCategoriaProveedor(selectEl, extraInput), null);
+
+  const especialidades = vm.runInContext("ESPECIALIDADES_CONTRATISTA", ctx);
+  assert.ok(especialidades.includes("CCTV, Cableado y Tubería EMT"));
+  assert.equal(especialidades.at(-1), "Otro");
+
+  const moneyInput = { value: "" };
+  ctx.establecerValorMoneda(moneyInput, 580000);
+  assert.match(moneyInput.value, /580[.,]000/);
+  assert.equal(ctx.valorMoneda(moneyInput), 580000);
+  ctx.establecerValorMoneda(moneyInput, 0);
+  assert.equal(moneyInput.value, "");
+  assert.equal(ctx.valorMoneda(moneyInput), 0);
 });

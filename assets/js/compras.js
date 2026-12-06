@@ -404,12 +404,13 @@
             <td class="p-1.5"><input data-ns-idx="${idx}" data-ns-f="descripcion" value="${escapeHtml(it.descripcion)}" class="w-full rounded border-gray-300 px-2 py-1 text-xs" /></td>
             <td class="p-1.5"><input data-ns-idx="${idx}" data-ns-f="unidad" value="${escapeHtml(it.unidad)}" class="w-full rounded border-gray-300 px-2 py-1 text-xs" /></td>
             <td class="p-1.5"><input data-ns-idx="${idx}" data-ns-f="cantidad_solicitada" type="number" step="0.01" min="0.01" value="${it.cantidad_solicitada}" class="w-full rounded border-gray-300 px-2 py-1 text-xs text-right" /></td>
-            <td class="p-1.5"><input data-ns-idx="${idx}" data-ns-f="costo_presupuestado_unit" type="number" step="1" min="0" value="${it.costo_presupuestado_unit}" class="w-full rounded border-gray-300 px-2 py-1 text-xs text-right" /></td>
+            <td class="p-1.5"><input data-ns-idx="${idx}" data-ns-f="costo_presupuestado_unit" type="text" inputmode="decimal" placeholder="0" value="${it.costo_presupuestado_unit ? formatearMiles(it.costo_presupuestado_unit) : ""}" class="input-moneda w-full rounded border-gray-300 px-2 py-1 text-xs text-right" /></td>
             <td class="p-1.5 text-center"><button type="button" data-ns-del="${idx}" class="text-red-500 hover:text-red-700"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span></button></td>
           </tr>`
           )
           .join("")
       : `<tr><td colspan="6" class="p-4 text-center text-gray-400">Agrega ítems manualmente o carga un archivo Excel.</td></tr>`;
+    if (typeof activarCamposMoneda === "function") activarCamposMoneda(".input-moneda", tbody);
   }
 
   function abrirModalNueva(origen) {
@@ -440,7 +441,10 @@
     const idx = e.target.dataset.nsIdx;
     const f = e.target.dataset.nsF;
     if (idx === undefined || !f) return;
-    if (["cantidad_solicitada", "costo_presupuestado_unit"].includes(f)) {
+    if (f === "costo_presupuestado_unit") {
+      const val = valorMoneda(e.target);
+      nuevoItems[Number(idx)][f] = Number.isFinite(val) && val >= 0 ? val : 0;
+    } else if (f === "cantidad_solicitada") {
       const val = Number(e.target.value || 0);
       nuevoItems[Number(idx)][f] = Number.isFinite(val) && val >= 0 ? val : 0;
       if (val < 0) e.target.value = "0";
