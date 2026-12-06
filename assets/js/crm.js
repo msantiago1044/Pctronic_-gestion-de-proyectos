@@ -698,17 +698,11 @@
     document.getElementById("drawer-motivo-perdida").value = op.motivo_perdida || "";
 
     establecerValorMoneda(document.getElementById("drawer-valor"), op.valor_estimado || 0);
-    establecerValorMoneda(document.getElementById("drawer-costo"), op.costo_estimado || 0);
 
     const prob = op.probabilidad || 20;
     document.getElementById("drawer-probabilidad").value = prob;
     document.getElementById("drawer-probabilidad-badge").textContent = `${prob}%`;
 
-    if (esComercialSolo) {
-      document.getElementById("drawer-costo")?.closest("div")?.classList.add("hidden");
-    }
-
-    actualizarMargenLabel();
     actualizarEstadoBanners(op);
 
     // Cargar historial de actividades
@@ -731,21 +725,6 @@
       backdrop.classList.add("hidden");
       oportunidadActual = null;
     }, 200);
-  }
-
-  function actualizarMargenLabel() {
-    const valor = valorMoneda(document.getElementById("drawer-valor"));
-    const costo = valorMoneda(document.getElementById("drawer-costo"));
-    const label = document.getElementById("drawer-margen-label");
-
-    if (valor > 0 && costo > 0) {
-      const margen = Math.round(((valor - costo) / valor) * 100);
-      label.textContent = `Margen proyectado: ${margen}% (Ganancia: ${formatoMoneda(valor - costo)})`;
-      label.className = margen >= 30 ? "text-[10px] text-emerald-600 font-bold mt-0.5" : "text-[10px] text-amber-600 font-bold mt-0.5";
-    } else {
-      label.textContent = "Margen proyectado: —";
-      label.className = "text-[10px] text-gray-400 mt-0.5";
-    }
   }
 
   function actualizarEstadoBanners(op) {
@@ -1169,7 +1148,6 @@
       const descripcion = document.getElementById("drawer-descripcion").value.trim() || null;
       const motivo_perdida = document.getElementById("drawer-motivo-perdida").value.trim() || null;
       const valor_estimado = valorMoneda(document.getElementById("drawer-valor"));
-      const costo_estimado = valorMoneda(document.getElementById("drawer-costo"));
       const probabilidad = Number(document.getElementById("drawer-probabilidad").value);
 
       const esUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(contactoRaw);
@@ -1192,7 +1170,6 @@
           descripcion,
           motivo_perdida,
           valor_estimado,
-          costo_estimado,
           probabilidad,
           updated_at: new Date().toISOString(),
         })
@@ -1924,29 +1901,12 @@
       actualizarEstadoBanners({ ...(oportunidadActual || {}), etapa: nueva });
     });
 
-    document.getElementById("drawer-valor")?.addEventListener("input", actualizarMargenLabel);
-    document.getElementById("drawer-costo")?.addEventListener("input", actualizarMargenLabel);
-
     document.getElementById("drawer-probabilidad")?.addEventListener("input", (e) => {
       document.getElementById("drawer-probabilidad-badge").textContent = `${e.target.value}%`;
     });
 
     // Registrar actividad en bitácora
     document.getElementById("btn-agregar-actividad")?.addEventListener("click", agregarActividad);
-
-    // Botón Plantilla Levantamiento CCTV
-    document.getElementById("btn-plantilla-cctv")?.addEventListener("click", () => {
-      const descEl = document.getElementById("actividad-descripcion");
-      const tipoEl = document.getElementById("actividad-tipo");
-      const tituloEl = document.getElementById("actividad-titulo");
-      if (tipoEl) tipoEl.value = "visita";
-      if (tituloEl && !tituloEl.value.trim()) tituloEl.value = "Levantamiento técnico en sitio";
-      const plantilla = `• Cámaras interiores: \n• Cámaras exteriores: \n• Tubería EMT/PVC estimada (m): \n• Cable UTP estimado (m): \n• Switch PoE / Rack / UPS: \n• Obra civil / Altura especial: `;
-      if (descEl) {
-        descEl.value = descEl.value ? `${descEl.value}\n\n${plantilla}` : plantilla;
-        descEl.focus();
-      }
-    });
 
     // Modal Crear Oportunidad
     const modalNuevo = document.getElementById("modal-nuevo");
