@@ -10,8 +10,15 @@ begin
     alter table public.crm_oportunidades
       add column if not exists interesados uuid[] default '{}'::uuid[];
 
+    alter table public.crm_oportunidades
+      add column if not exists preventa_responsable_id uuid references public.profiles(id) on delete set null;
+
     create index if not exists idx_crm_oportunidades_interesados
       on public.crm_oportunidades using gin (interesados);
+
+    create index if not exists idx_crm_oportunidades_preventa_responsable
+      on public.crm_oportunidades (preventa_responsable_id)
+      where preventa_responsable_id is not null;
 
     alter table public.crm_oportunidades enable row level security;
 
@@ -28,6 +35,7 @@ begin
             and p.rol in ('super_usuario', 'admin', 'directivo', 'jefe_comercial', 'preventa')
         )
         or responsable_id = auth.uid()
+        or preventa_responsable_id = auth.uid()
         or creado_por = auth.uid()
         or auth.uid() = any(coalesce(interesados, '{}'::uuid[]))
       );

@@ -146,6 +146,7 @@
         : todasOps.filter(
             (op) =>
               op.responsable_id === usuarioActualId ||
+              op.preventa_responsable_id === usuarioActualId ||
               op.creado_por === usuarioActualId ||
               (Array.isArray(op.interesados) && op.interesados.includes(usuarioActualId))
           );
@@ -177,11 +178,16 @@
     if (selPuenteEmp) selPuenteEmp.innerHTML = '<option value="">Selecciona empresa...</option>' + optsEmpresas;
 
     const selDrawerResp = document.getElementById("drawer-responsable");
+    const selDrawerPrev = document.getElementById("drawer-preventa");
     const selNuevoResp = document.getElementById("nuevo-responsable");
+    const selNuevoPrev = document.getElementById("nuevo-preventa");
     const selFiltroResp = document.getElementById("filtro-responsable");
     if (selDrawerResp) {
       selDrawerResp.innerHTML = '<option value="">Sin asignar</option>' + optsPerfiles;
       if (!verTodoCRM) selDrawerResp.disabled = true;
+    }
+    if (selDrawerPrev) {
+      selDrawerPrev.innerHTML = '<option value="">Sin asignar</option>' + optsPerfiles;
     }
     if (selNuevoResp) {
       selNuevoResp.innerHTML = '<option value="">Sin asignar</option>' + optsPerfiles;
@@ -189,6 +195,9 @@
         selNuevoResp.value = usuarioActualId;
         selNuevoResp.disabled = true;
       }
+    }
+    if (selNuevoPrev) {
+      selNuevoPrev.innerHTML = '<option value="">Sin asignar</option>' + optsPerfiles;
     }
     if (selFiltroResp) {
       selFiltroResp.innerHTML = '<option value="">Comercial: Todos</option>' + optsPerfiles;
@@ -252,6 +261,7 @@
       const coincideResp =
         !resp ||
         op.responsable_id === resp ||
+        op.preventa_responsable_id === resp ||
         (Array.isArray(op.interesados) && op.interesados.includes(resp));
       return coincideTexto && coincideServ && coincideResp;
     });
@@ -700,6 +710,8 @@
     document.getElementById("drawer-contacto").value = op.contacto_nombre || op.contacto_id || "";
     document.getElementById("drawer-telefono").value = op.contacto_telefono || "";
     document.getElementById("drawer-responsable").value = op.responsable_id || "";
+    const selPrev = document.getElementById("drawer-preventa");
+    if (selPrev) selPrev.value = op.preventa_responsable_id || "";
     document.getElementById("drawer-servicio").value = op.tipo_servicio || "cctv";
     document.getElementById("drawer-prioridad").value = op.prioridad || "media";
     document.getElementById("drawer-fecha").value = op.fecha_cierre_estimada || "";
@@ -913,13 +925,14 @@
       // 2. Crear oferta en Pre-venta automáticamente
       const estadoInicial = op.etapa === "cotizacion" ? "en_proceso" : "levantamiento";
       const comercialOwner = op.responsable_id || op.creado_por || usuarioActualId || null;
+      const preventaOwner = op.preventa_responsable_id || comercialOwner;
       const relevoInicial = [
         {
           fecha: new Date().toISOString(),
           de_estado: null,
           a_estado: estadoInicial,
           de_responsable_id: null,
-          a_responsable_id: comercialOwner,
+          a_responsable_id: preventaOwner,
           nota: "Creada automáticamente desde CRM Comercial",
           usuario_id: usuarioActualId || null,
         },
@@ -930,7 +943,7 @@
         titulo: op.titulo,
         cliente_id: op.cliente_id || null,
         empresa_id: op.empresa_id || null,
-        responsable_id: comercialOwner,
+        responsable_id: preventaOwner,
         estado: estadoInicial,
         prioridad: op.prioridad || "media",
         valor_estimado: Number(op.valor_estimado || 0),
@@ -1190,6 +1203,7 @@
       const responsable_id = verTodoCRM
         ? document.getElementById("drawer-responsable").value || null
         : oportunidadActual.responsable_id || usuarioActualId || null;
+      const preventa_responsable_id = document.getElementById("drawer-preventa")?.value || null;
       const tipo_servicio = document.getElementById("drawer-servicio").value;
       const prioridad = document.getElementById("drawer-prioridad").value;
       const fecha_cierre_estimada = document.getElementById("drawer-fecha").value || null;
@@ -1210,6 +1224,7 @@
         contacto_nombre,
         contacto_telefono,
         responsable_id,
+        preventa_responsable_id,
         tipo_servicio,
         prioridad,
         fecha_cierre_estimada,
@@ -1229,11 +1244,16 @@
       let avisoMigracionPendiente = false;
       if (error) {
         const msgErr = `${error.code || ""} ${error.message || ""} ${error.details || ""}`.toLowerCase();
-        if (msgErr.includes("interesados") || msgErr.includes("42703") || msgErr.includes("pgrst204")) {
-          const { interesados: _omit, ...payloadSinInteresados } = payloadUpdate;
+        if (
+          msgErr.includes("interesados") ||
+          msgErr.includes("preventa_responsable_id") ||
+          msgErr.includes("42703") ||
+          msgErr.includes("pgrst204")
+        ) {
+          const { interesados: _omitInt, preventa_responsable_id: _omitPrev, ...payloadCompat } = payloadUpdate;
           const retry = await window.sb
             .from("crm_oportunidades")
-            .update(payloadSinInteresados)
+            .update(payloadCompat)
             .eq("id", oportunidadActual.id);
           error = retry.error;
           if (!error) avisoMigracionPendiente = true;
@@ -1243,6 +1263,9 @@
       if (error) throw error;
 
       oportunidadActual.interesados = avisoMigracionPendiente ? oportunidadActual.interesados || [] : [...interesadosActuales];
+      oportunidadActual.preventa_responsable_id = avisoMigracionPendiente
+        ? oportunidadActual.preventa_responsable_id || null
+        : preventa_responsable_id;
 
       if (ETAPAS_AUTO_PREVENTA.includes(etapa)) {
         await asegurarOfertaPreventa(
@@ -1252,6 +1275,7 @@
             etapa,
             cliente_id,
             responsable_id,
+            preventa_responsable_id: oportunidadActual.preventa_responsable_id,
             prioridad,
             valor_estimado,
             fecha_cierre_estimada,
@@ -1263,7 +1287,7 @@
 
       mostrarAviso(
         avisoMigracionPendiente
-          ? "Cambios guardados. Ejecuta sql/migracion_2026-12_crm_interesados.sql en Supabase para guardar interesados."
+          ? "Cambios guardados. Ejecuta sql/migracion_2026-12_crm_interesados.sql en Supabase para guardar interesados y preventa responsable."
           : "Oportunidad actualizada con éxito",
         avisoMigracionPendiente ? "info" : "exito"
       );
@@ -2027,6 +2051,7 @@
         const responsable_id = !verTodoCRM
           ? usuarioActualId || null
           : document.getElementById("nuevo-responsable").value || usuarioActualId || null;
+        const preventa_responsable_id = document.getElementById("nuevo-preventa")?.value || null;
         const fecha_cierre_estimada = document.getElementById("nuevo-fecha").value || null;
 
         const payloadBase = {
@@ -2044,13 +2069,15 @@
 
         let { data, error } = await window.sb
           .from("crm_oportunidades")
-          .insert({ ...payloadBase, creado_por: usuarioActualId || null })
+          .insert({ ...payloadBase, preventa_responsable_id, creado_por: usuarioActualId || null })
           .select()
           .single();
 
         if (
           error &&
-          (error.code === "42703" || error.code === "PGRST204" || /creado_por|column|schema cache/i.test(String(error.message || "")))
+          (error.code === "42703" ||
+            error.code === "PGRST204" ||
+            /creado_por|preventa_responsable_id|column|schema cache/i.test(String(error.message || "")))
         ) {
           const retry = await window.sb.from("crm_oportunidades").insert(payloadBase).select().single();
           data = retry.data;
