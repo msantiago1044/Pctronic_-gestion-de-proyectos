@@ -17,6 +17,10 @@
   const chkContratista = document.getElementById("t-es-contratista");
   const secProveedor = document.getElementById("sec-proveedor");
   const secContratista = document.getElementById("sec-contratista");
+  const selCategoria = document.getElementById("t-categoria");
+  const inputCategoriaOtra = document.getElementById("t-categoria-otra");
+
+  inicializarSelectCategoriaProveedor(selCategoria, inputCategoriaOtra);
 
   function actualizarSeccionesCondicionales() {
     secProveedor.classList.toggle("hidden", !chkProveedor.checked);
@@ -37,7 +41,8 @@
     chkProveedor.checked = !!tercero?.es_proveedor;
     chkContratista.checked = !!tercero?.es_contratista;
 
-    document.getElementById("t-categoria").value = tercero?.categoria || "";
+    const categoriasExistentes = cache.map((t) => t.categoria).filter(Boolean);
+    asignarValorCategoriaProveedor(selCategoria, tercero?.categoria || "", inputCategoriaOtra, categoriasExistentes);
     document.getElementById("t-aplica-retencion").checked = !!tercero?.aplica_retencion;
     document.getElementById("t-porcentaje-retencion").value = tercero?.porcentaje_retencion ?? 0;
     document.getElementById("t-porcentaje-ica").value = tercero?.porcentaje_ica ?? 0;
@@ -362,7 +367,7 @@
       es_cliente: chkCliente.checked,
       es_proveedor: chkProveedor.checked,
       es_contratista: chkContratista.checked,
-      categoria: document.getElementById("t-categoria").value.trim() || null,
+      categoria: leerValorCategoriaProveedor(selCategoria, inputCategoriaOtra),
       aplica_retencion: document.getElementById("t-aplica-retencion").checked,
       porcentaje_retencion: pctRet,
       porcentaje_ica: pctIca,

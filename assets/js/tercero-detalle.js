@@ -20,6 +20,10 @@
   const chkCont = document.getElementById("d-es-contratista");
   const secProv = document.getElementById("d-sec-proveedor");
   const secCont = document.getElementById("d-sec-contratista");
+  const selCategoria = document.getElementById("d-categoria");
+  const inputCategoriaOtra = document.getElementById("d-categoria-otra");
+
+  inicializarSelectCategoriaProveedor(selCategoria, inputCategoriaOtra);
 
   function toggleSecciones() {
     secProv.classList.toggle("hidden", !chkProv.checked);
@@ -45,7 +49,7 @@
     chkProv.checked = !!tercero.es_proveedor;
     chkCont.checked = !!tercero.es_contratista;
 
-    document.getElementById("d-categoria").value = tercero.categoria || "";
+    asignarValorCategoriaProveedor(selCategoria, tercero.categoria || "", inputCategoriaOtra);
     document.getElementById("d-aplica-retencion").checked = !!tercero.aplica_retencion;
     document.getElementById("d-porcentaje-retencion").value = tercero.porcentaje_retencion ?? 0;
     document.getElementById("d-porcentaje-ica").value = tercero.porcentaje_ica ?? 0;
@@ -88,7 +92,7 @@
       es_cliente: chkCli.checked,
       es_proveedor: chkProv.checked,
       es_contratista: chkCont.checked,
-      categoria: document.getElementById("d-categoria").value.trim() || null,
+      categoria: leerValorCategoriaProveedor(selCategoria, inputCategoriaOtra),
       aplica_retencion: document.getElementById("d-aplica-retencion").checked,
       porcentaje_retencion: pctRet,
       porcentaje_ica: pctIca,

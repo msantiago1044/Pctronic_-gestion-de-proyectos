@@ -207,6 +207,108 @@ function activarCamposMoneda(selector = ".input-moneda", contenedor = document) 
   });
 }
 
+const CATEGORIAS_PROVEEDOR = [
+  "CCTV y Control de Acceso",
+  "Cámaras y CCTV",
+  "Control de Acceso",
+  "Seguridad Electrónica",
+  "Equipos Electrónicos",
+  "Material Eléctrico y Tubería",
+  "Cableado Estructurado",
+  "Alarmas e Incendio",
+  "Redes y Telecomunicaciones",
+  "Ferretería y Herramientas",
+  "Domótica y Automatización",
+  "Servicios y Mantenimiento",
+  "Otro",
+];
+
+function obtenerOpcionesCategoriaProveedor(extras = []) {
+  const vistas = new Set();
+  const resultado = [];
+  for (const item of [...CATEGORIAS_PROVEEDOR.filter((c) => c !== "Otro"), ...(extras || [])]) {
+    const limpio = String(item || "").trim();
+    if (!limpio) continue;
+    const clave = limpio.toLowerCase();
+    if (clave === "otro" || vistas.has(clave)) continue;
+    vistas.add(clave);
+    resultado.push(limpio);
+  }
+  resultado.push("Otro");
+  return resultado;
+}
+
+function inicializarSelectCategoriaProveedor(selectEl, extraInputEl = null, extras = []) {
+  if (!selectEl) return;
+  const opciones = obtenerOpcionesCategoriaProveedor(extras);
+  selectEl.innerHTML =
+    `<option value="">Seleccionar categoría...</option>` +
+    opciones.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+
+  if (extraInputEl && !selectEl.dataset.catBound) {
+    selectEl.dataset.catBound = "1";
+    selectEl.addEventListener("change", () => {
+      const esOtro = selectEl.value === "Otro";
+      extraInputEl.classList.toggle("hidden", !esOtro);
+      if (esOtro) {
+        extraInputEl.focus();
+      } else {
+        extraInputEl.value = "";
+      }
+    });
+  }
+}
+
+function asignarValorCategoriaProveedor(selectEl, valor, extraInputEl = null, extras = []) {
+  if (!selectEl) return;
+  if (extras.length > 0 || selectEl.options.length <= 1) {
+    inicializarSelectCategoriaProveedor(selectEl, extraInputEl, extras);
+  }
+  const limpio = String(valor || "").trim();
+  if (!limpio) {
+    selectEl.value = "";
+    if (extraInputEl) {
+      extraInputEl.value = "";
+      extraInputEl.classList.add("hidden");
+    }
+    return;
+  }
+
+  const opciones = Array.from(selectEl.options || []);
+  const coincidencia = opciones.find((op) => op.value.toLowerCase() === limpio.toLowerCase());
+  if (coincidencia) {
+    selectEl.value = coincidencia.value;
+    if (extraInputEl) {
+      extraInputEl.value = "";
+      extraInputEl.classList.toggle("hidden", coincidencia.value !== "Otro");
+    }
+    return;
+  }
+
+  if (extraInputEl) {
+    selectEl.value = "Otro";
+    extraInputEl.value = limpio;
+    extraInputEl.classList.remove("hidden");
+    return;
+  }
+
+  const opt = document.createElement("option");
+  opt.value = limpio;
+  opt.textContent = limpio;
+  selectEl.appendChild(opt);
+  selectEl.value = limpio;
+}
+
+function leerValorCategoriaProveedor(selectEl, extraInputEl = null) {
+  const seleccionado = String(selectEl?.value || "").trim();
+  if (!seleccionado) return null;
+  if (seleccionado === "Otro" && extraInputEl) {
+    const custom = String(extraInputEl.value || "").trim();
+    return custom || "Otro";
+  }
+  return seleccionado;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     formatoMoneda,
@@ -223,5 +325,10 @@ if (typeof module !== "undefined" && module.exports) {
     badgeHtml,
     formatearMiles,
     formatearWhileTyping,
+    CATEGORIAS_PROVEEDOR,
+    obtenerOpcionesCategoriaProveedor,
+    inicializarSelectCategoriaProveedor,
+    asignarValorCategoriaProveedor,
+    leerValorCategoriaProveedor,
   };
 }

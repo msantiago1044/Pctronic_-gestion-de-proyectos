@@ -29,7 +29,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" integrity="sha384-YieCqqg9gQufX7+5HcFvCEg/n3KUEdl8/Jb+A6J0npf1mB740VayvwKjTrtCeUoy" crossorigin="anonymous"></script>
 <script defer src="assets/js/config.js"></script>
 <script defer src="assets/js/supabaseClient.js"></script>
-<script defer src="assets/js/util.js?v=2.3"></script>
+<script defer src="assets/js/util.js?v=2.4"></script>
 <script defer src="assets/js/excel.js"></script>
 </head>
 <body data-page="terceros" data-title="Terceros" class="font-display bg-gray-50 text-gray-900 antialiased">
@@ -146,8 +146,11 @@
         <p class="text-xs font-bold uppercase text-primary">Configuración de Proveedor y Retenciones</p>
         <div class="grid gap-3 sm:grid-cols-2">
           <div>
-            <label class="mb-1 block text-xs font-medium text-gray-700">Categoría</label>
-            <input id="t-categoria" type="text" placeholder="Ej. Seguridad electrónica, Cableado..." class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+            <label for="t-categoria" class="mb-1 block text-xs font-medium text-gray-700">Categoría</label>
+            <select id="t-categoria" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary">
+              <option value="">Seleccionar categoría...</option>
+            </select>
+            <input id="t-categoria-otra" type="text" placeholder="Especificar categoría..." class="mt-2 hidden block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
           </div>
           <div class="flex items-end pb-1">
             <label class="flex items-center gap-2 text-sm font-medium text-gray-800 cursor-pointer">

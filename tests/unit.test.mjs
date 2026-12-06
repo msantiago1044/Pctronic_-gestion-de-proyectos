@@ -356,3 +356,70 @@ test("proy/importar.js: parsearPresupuesto extrae costos internos en USD y TRM e
     ctx.XLSX = prevXlsx;
   }
 });
+
+test("util.js: categorías de proveedor deduplican extras, mantienen 'Otro' al final y leen/asignan valores", () => {
+  const opciones = ctx.obtenerOpcionesCategoriaProveedor([
+    "cctv y control de acceso",
+    "Energía Solar",
+    "Otro",
+    "",
+  ]);
+  assert.equal(opciones.at(-1), "Otro");
+  assert.ok(opciones.includes("Energía Solar"));
+  assert.equal(opciones.filter((x) => x.toLowerCase() === "cctv y control de acceso").length, 1);
+
+  const listeners = {};
+  const classSet = new Set(["hidden"]);
+  const extraInput = {
+    value: "",
+    focused: false,
+    focus() {
+      this.focused = true;
+    },
+    classList: {
+      toggle(cls, force) {
+        if (force) classSet.add(cls);
+        else classSet.delete(cls);
+      },
+      add(cls) {
+        classSet.add(cls);
+      },
+      remove(cls) {
+        classSet.delete(cls);
+      },
+    },
+  };
+  const selectEl = {
+    value: "",
+    dataset: {},
+    options: [],
+    set innerHTML(html) {
+      this.options = [...html.matchAll(/<option value="([^"]*)"/g)].map((m) => ({ value: m[1] }));
+    },
+    addEventListener(ev, fn) {
+      listeners[ev] = fn;
+    },
+  };
+
+  ctx.inicializarSelectCategoriaProveedor(selectEl, extraInput);
+  assert.ok(selectEl.options.some((o) => o.value === "Equipos Electrónicos"));
+  assert.equal(selectEl.options.at(-1).value, "Otro");
+
+  ctx.asignarValorCategoriaProveedor(selectEl, "equipos electrónicos", extraInput);
+  assert.equal(selectEl.value, "Equipos Electrónicos");
+  assert.equal(ctx.leerValorCategoriaProveedor(selectEl, extraInput), "Equipos Electrónicos");
+  assert.ok(classSet.has("hidden"));
+
+  ctx.asignarValorCategoriaProveedor(selectEl, "Categoría Legacy", extraInput);
+  assert.equal(selectEl.value, "Otro");
+  assert.equal(extraInput.value, "Categoría Legacy");
+  assert.ok(!classSet.has("hidden"));
+  assert.equal(ctx.leerValorCategoriaProveedor(selectEl, extraInput), "Categoría Legacy");
+
+  selectEl.value = "Otro";
+  extraInput.value = "";
+  assert.equal(ctx.leerValorCategoriaProveedor(selectEl, extraInput), "Otro");
+
+  ctx.asignarValorCategoriaProveedor(selectEl, "", extraInput);
+  assert.equal(ctx.leerValorCategoriaProveedor(selectEl, extraInput), null);
+});
