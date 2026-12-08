@@ -354,6 +354,92 @@ function leerValorCategoriaProveedor(selectEl, extraInputEl = null) {
   return leerValorSelectCatalogoTexto(selectEl, extraInputEl);
 }
 
+function obtenerPdfDeOferta(o) {
+  if (!o || !Array.isArray(o.adjuntos)) return { path: null, nombre: null };
+  for (let i = o.adjuntos.length - 1; i >= 0; i--) {
+    const a = o.adjuntos[i];
+    if (a && a.storage_path && (a.tipo === "oferta_pdf" || /\.pdf$/i.test(String(a.nombre || "")))) {
+      return { path: a.storage_path, nombre: a.nombre || "Oferta.pdf" };
+    }
+  }
+  return { path: null, nombre: null };
+}
+
+function obtenerValoresOferta(o) {
+  if (!o || !Array.isArray(o.adjuntos)) return { antesImpuestos: 0, conImpuestos: 0, definido: false };
+  for (let i = o.adjuntos.length - 1; i >= 0; i--) {
+    const a = o.adjuntos[i];
+    if (a && a.tipo === "valores_oferta") {
+      return {
+        antesImpuestos: Number(a.valor_antes_impuestos || 0),
+        conImpuestos: Number(a.valor_con_impuestos || 0),
+        definido: true,
+      };
+    }
+  }
+  return { antesImpuestos: 0, conImpuestos: 0, definido: false };
+}
+
+async function abrirVisorPdfStorage({ path, nombre = "Oferta.pdf", bucket = "documentos" } = {}) {
+  if (!path || !window.sb) return;
+  try {
+    const { data, error } = await window.sb.storage.from(bucket).download(path);
+    if (error) throw error;
+
+    const pdfBlob = new Blob([data], { type: "application/pdf" });
+    const blobUrl = URL.createObjectURL(pdfBlob);
+
+    document.getElementById("pct-modal-visor-pdf")?.remove();
+    const overlay = document.createElement("div");
+    overlay.id = "pct-modal-visor-pdf";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.className = "fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4";
+    overlay.innerHTML = `
+      <div class="flex w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" style="height:85vh;max-width:64rem;">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="material-symbols-outlined text-red-600 text-[20px]" aria-hidden="true">picture_as_pdf</span>
+            <span class="truncate text-sm font-bold text-gray-900">${escapeHtml(nombre)}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <a href="${blobUrl}" target="_blank" rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-100">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span> Abrir aparte
+            </a>
+            <a href="${blobUrl}" download="${escapeHtml(nombre)}"
+              class="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-100">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">download</span> Descargar
+            </a>
+            <button type="button" data-cerrar-visor="1" aria-label="Cerrar visor"
+              class="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-bold text-gray-700 hover:bg-gray-100">
+              × Cerrar
+            </button>
+          </div>
+        </div>
+        <iframe title="${escapeHtml(nombre)}" src="${blobUrl}" style="width:100%;height:100%;flex:1;border:0;background:#f3f4f6;"></iframe>
+      </div>
+    `;
+
+    const cerrar = () => {
+      document.removeEventListener("keydown", onKeyDown);
+      overlay.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    };
+    const onKeyDown = (ev) => {
+      if (ev.key === "Escape") cerrar();
+    };
+
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay || ev.target.closest("[data-cerrar-visor]")) cerrar();
+    });
+    document.addEventListener("keydown", onKeyDown);
+    document.body.appendChild(overlay);
+  } catch (err) {
+    manejarError(err, "No se pudo abrir el PDF");
+  }
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     formatoMoneda,
@@ -382,5 +468,8 @@ if (typeof module !== "undefined" && module.exports) {
     inicializarSelectCategoriaProveedor,
     asignarValorCategoriaProveedor,
     leerValorCategoriaProveedor,
+    obtenerPdfDeOferta,
+    obtenerValoresOferta,
+    abrirVisorPdfStorage,
   };
 }

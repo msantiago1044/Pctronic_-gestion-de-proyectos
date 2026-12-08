@@ -134,8 +134,15 @@
 
       const todasOps = (resOps.data || []).map((op) => {
         const oferta = (op.oferta_preventa_id && ofertasPorId.get(op.oferta_preventa_id)) || ofertasPorOpId.get(op.id) || null;
+        const valsOf = oferta && typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(oferta) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+        const esEnviadaOf = oferta && ["enviado_comercial", "enviado_cliente"].includes(oferta.estado);
+        const valorSincronizado =
+          esEnviadaOf && (valsOf.antesImpuestos > 0 || valsOf.conImpuestos > 0)
+            ? valsOf.antesImpuestos || valsOf.conImpuestos
+            : op.valor_estimado;
         return {
           ...op,
+          valor_estimado: valorSincronizado,
           proyecto_id: op.proyecto_id || oferta?.proyecto_id || null,
           _oferta: oferta,
         };
@@ -211,7 +218,7 @@
     const mesActual = ahora.getMonth();
     const anioActual = ahora.getFullYear();
 
-    let pipelinePonderado = 0;
+    let pipelineTotal = 0;
     let activasCount = 0;
     let ganadasCount = 0;
     let perdidasCount = 0;
@@ -219,11 +226,10 @@
 
     oportunidades.forEach((op) => {
       const valor = Number(op.valor_estimado || 0);
-      const prob = Number(op.probabilidad || 0);
 
       if (["por_revisar", "prospecto", "visita", "cotizacion", "negociacion"].includes(op.etapa)) {
         activasCount++;
-        pipelinePonderado += valor * (prob / 100);
+        pipelineTotal += valor;
       } else if (op.etapa === "ganada") {
         ganadasCount++;
         const d = new Date(op.updated_at || op.created_at);
@@ -238,7 +244,7 @@
     const totalCerradas = ganadasCount + perdidasCount;
     const tasaConversion = totalCerradas > 0 ? Math.round((ganadasCount / totalCerradas) * 100) : 0;
 
-    document.getElementById("kpi-pipeline").textContent = formatoMoneda(pipelinePonderado);
+    document.getElementById("kpi-pipeline").textContent = formatoMoneda(pipelineTotal);
     document.getElementById("kpi-activas").textContent = activasCount;
     document.getElementById("kpi-conversion").textContent = `${tasaConversion}%`;
     document.getElementById("kpi-ganadas-mes").textContent = formatoMoneda(ganadasMesMonto);
@@ -367,8 +373,18 @@
                 </a>` : ""}
             </div>
 
-            <div class="mt-3 flex items-baseline justify-between border-t border-gray-100 pt-2">
-              <span class="text-xs font-bold text-gray-900">${formatoMoneda(op.valor_estimado)}</span>
+            <div class="mt-3 flex items-baseline justify-between border-t border-gray-100 pt-2 gap-2">
+              ${(() => {
+                const vals = op._oferta && typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(op._oferta) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+                const tieneOfReal = op._oferta && (["enviado_comercial", "enviado_cliente"].includes(op._oferta.estado) || op._oferta.archivo_cotizacion_path || (typeof obtenerPdfDeOferta === "function" && obtenerPdfDeOferta(op._oferta).path));
+                if (tieneOfReal && (vals.antesImpuestos > 0 || vals.conImpuestos > 0)) {
+                  return `<div class="space-y-0.5">
+                    <div class="text-[11px] font-bold text-gray-900">Antes imp.: ${formatoMoneda(vals.antesImpuestos || op.valor_estimado)}</div>
+                    ${vals.conImpuestos > 0 ? `<div class="text-[10px] font-semibold text-emerald-700">Con imp.: ${formatoMoneda(vals.conImpuestos)}</div>` : ""}
+                  </div>`;
+                }
+                return `<span class="text-xs font-bold text-gray-900">${formatoMoneda(op.valor_estimado)}</span>`;
+              })()}
               <span class="text-[10px] font-semibold ${op.probabilidad >= 70 ? 'text-emerald-600' : 'text-gray-500'}">
                 ${op.probabilidad || 20}% prob.
               </span>
@@ -473,7 +489,16 @@
                           <td class="px-4 py-3">
                             <span class="rounded-md border px-2 py-0.5 text-[10px] font-semibold ${srv.badge}">${srv.label}</span>
                           </td>
-                          <td class="px-4 py-3 font-bold text-gray-900">${formatoMoneda(op.valor_estimado)}</td>
+                          <td class="px-4 py-3 font-bold text-gray-900">
+                            ${(() => {
+                              const vals = op._oferta && typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(op._oferta) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+                              const tieneOfReal = op._oferta && (["enviado_comercial", "enviado_cliente"].includes(op._oferta.estado) || op._oferta.archivo_cotizacion_path || (typeof obtenerPdfDeOferta === "function" && obtenerPdfDeOferta(op._oferta).path));
+                              if (tieneOfReal && (vals.antesImpuestos > 0 || vals.conImpuestos > 0)) {
+                                return `<div>${formatoMoneda(vals.antesImpuestos || op.valor_estimado)} <span class="text-[10px] font-normal text-gray-500">antes imp.</span></div>${vals.conImpuestos > 0 ? `<div class="text-[11px] font-semibold text-emerald-700">${formatoMoneda(vals.conImpuestos)} <span class="text-[10px] font-normal">con imp.</span></div>` : ""}`;
+                              }
+                              return formatoMoneda(op.valor_estimado);
+                            })()}
+                          </td>
                           <td class="px-4 py-3 font-semibold text-gray-600">${op.probabilidad || 20}%</td>
                           <td class="px-4 py-3 text-gray-600">${escapeHtml(op.profiles?.nombre_completo || "—")}</td>
                           <td class="px-4 py-3 text-gray-500">${formatoFecha(op.fecha_cierre_estimada)}</td>
@@ -547,13 +572,11 @@
       })
       .join("");
 
-    // 2) Proyección Ponderada Mensual (valor_estimado * probabilidad / 100)
+    // 2) Proyección Mensual de Ventas (sin ponderar por probabilidad)
     const mapaMensual = new Map();
     filtradas.forEach((op) => {
       if (op.etapa === "perdida" || op.etapa === "descartada") return;
       const valor = Number(op.valor_estimado || 0);
-      const prob = Number(op.probabilidad || 0);
-      const ponderado = valor * (prob / 100);
 
       let claveMes = "sin_fecha";
       if (op.fecha_cierre_estimada) {
@@ -561,10 +584,9 @@
         if (match) claveMes = match[1];
       }
 
-      const actual = mapaMensual.get(claveMes) || { mes: claveMes, count: 0, bruto: 0, ponderado: 0 };
+      const actual = mapaMensual.get(claveMes) || { mes: claveMes, count: 0, bruto: 0 };
       actual.count += 1;
       actual.bruto += valor;
-      actual.ponderado += ponderado;
       mapaMensual.set(claveMes, actual);
     });
 
@@ -573,8 +595,7 @@
       if (b.mes === "sin_fecha") return -1;
       return a.mes.localeCompare(b.mes);
     });
-    const maxPonderadoMes = Math.max(...mesesOrdenados.map((m) => m.ponderado), 1);
-    const totalPonderado = mesesOrdenados.reduce((acc, m) => acc + m.ponderado, 0);
+    const maxBrutoMes = Math.max(...mesesOrdenados.map((m) => m.bruto), 1);
     const totalBruto = mesesOrdenados.reduce((acc, m) => acc + m.bruto, 0);
 
     const htmlProyeccion =
@@ -582,7 +603,7 @@
         ? `<div class="rounded-lg border border-dashed border-gray-200 p-6 text-center text-xs text-gray-400">No hay oportunidades activas para proyectar.</div>`
         : mesesOrdenados
             .map((m) => {
-              const ancho = m.ponderado <= 0 ? 0 : Math.max(4, Math.round((m.ponderado / maxPonderadoMes) * 100));
+              const ancho = m.bruto <= 0 ? 0 : Math.max(4, Math.round((m.bruto / maxBrutoMes) * 100));
               return `
                 <div class="space-y-1.5">
                   <div class="flex items-center justify-between text-xs">
@@ -590,10 +611,7 @@
                       <span class="font-semibold text-gray-800">${escapeHtml(formatMesProyeccion(m.mes))}</span>
                       <span class="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">${m.count} op.</span>
                     </div>
-                    <div class="flex items-center gap-3">
-                      <span class="text-[11px] text-gray-400">Bruto: ${formatoMoneda(m.bruto)}</span>
-                      <span class="font-bold text-primary">${formatoMoneda(m.ponderado)}</span>
-                    </div>
+                    <span class="font-bold text-primary">${formatoMoneda(m.bruto)}</span>
                   </div>
                   <div class="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
                     <div class="h-full rounded-full bg-primary transition-all duration-300" style="width: ${ancho}%"></div>
@@ -660,16 +678,15 @@
           </div>
         </div>
 
-        <!-- Proyección Ponderada Mensual -->
+        <!-- Proyección Mensual de Ventas -->
         <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
           <div class="flex items-center justify-between border-b border-gray-100 pb-3">
             <div>
-              <h2 class="text-sm font-bold text-gray-900">Proyección Ponderada Mensual</h2>
-              <p class="text-[11px] text-gray-500">Valor estimado × probabilidad según fecha de cierre</p>
+              <h2 class="text-sm font-bold text-gray-900">Proyección Mensual de Ventas</h2>
+              <p class="text-[11px] text-gray-500">Valor de oportunidades abiertas según fecha de cierre</p>
             </div>
             <div class="text-right">
-              <p class="text-xs font-bold text-primary">${formatoMoneda(totalPonderado)}</p>
-              <p class="text-[11px] text-gray-500">Bruto: ${formatoMoneda(totalBruto)}</p>
+              <p class="text-xs font-bold text-primary">${formatoMoneda(totalBruto)}</p>
             </div>
           </div>
           <div class="space-y-3.5 max-h-80 overflow-y-auto pr-1">
@@ -855,6 +872,33 @@
       btnEliminar.textContent = op.etapa === "perdida" ? "Eliminar oportunidad perdida" : "Eliminar Oportunidad";
     }
 
+    // Valores de oferta (estimado vs antes/con impuestos cuando Pre-venta cargó archivo o envió)
+    const valorLabelEl = document.getElementById("drawer-valor-label");
+    const valorConWrapEl = document.getElementById("drawer-valor-con-impuestos-wrap");
+    const valorConInpEl = document.getElementById("drawer-valor-con-impuestos");
+    const valsOf = oferta && typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(oferta) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+    const tieneArchivoOf = Boolean(
+      oferta &&
+        (oferta.archivo_cotizacion_path ||
+          (typeof obtenerPdfDeOferta === "function" && obtenerPdfDeOferta(oferta).path) ||
+          ["enviado_comercial", "enviado_cliente"].includes(oferta.estado) ||
+          valsOf.definido)
+    );
+    if (tieneArchivoOf) {
+      if (valorLabelEl) valorLabelEl.textContent = "Valor de oferta antes de impuestos (COP)";
+      if (valsOf.antesImpuestos > 0) {
+        establecerValorMoneda(document.getElementById("drawer-valor"), valsOf.antesImpuestos);
+      }
+      if (valorConWrapEl) valorConWrapEl.classList.remove("hidden");
+      if (valorConInpEl) {
+        valorConInpEl.value = valsOf.conImpuestos > 0 ? formatoMoneda(valsOf.conImpuestos) : "Por definir";
+      }
+    } else {
+      if (valorLabelEl) valorLabelEl.textContent = "Valor estimado de la Oferta (COP)";
+      if (valorConWrapEl) valorConWrapEl.classList.add("hidden");
+      if (valorConInpEl) valorConInpEl.value = "";
+    }
+
     // Banner Oferta Pre-venta vinculada
     const ofertaBadge = document.getElementById("drawer-oferta-estado-badge");
     const ofertaInfo = document.getElementById("drawer-oferta-info");
@@ -864,11 +908,21 @@
     if (ofertaBadge && ofertaInfo && btnEnviarPreventa && linkVerOferta) {
       if (oferta) {
         const est = ESTADOS_OFERTA[oferta.estado] || ESTADOS_OFERTA.levantamiento;
+        const pdfInfo = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(oferta) : { path: null, nombre: null };
         ofertaBadge.textContent = est.label;
         ofertaBadge.className = `rounded-full border px-2 py-0.5 text-[10px] font-bold ${est.badge}`;
         ofertaBadge.classList.remove("hidden");
-        ofertaInfo.textContent = `Vinculada a "${oferta.titulo || op.titulo}"${oferta.archivo_cotizacion_nombre ? ` · Excel: ${oferta.archivo_cotizacion_nombre}` : ""}.`;
+        const extrasTxt = [
+          pdfInfo.nombre ? `PDF: ${pdfInfo.nombre}` : "",
+          oferta.archivo_cotizacion_nombre ? `Excel: ${oferta.archivo_cotizacion_nombre}` : "",
+        ].filter(Boolean);
+        ofertaInfo.textContent = `Vinculada a "${oferta.titulo || op.titulo}"${extrasTxt.length ? ` · ${extrasTxt.join(" · ")}` : ""}.`;
         btnEnviarPreventa.classList.add("hidden");
+        const btnVerPdf = document.getElementById("btn-crm-ver-pdf");
+        if (btnVerPdf) {
+          btnVerPdf.classList.toggle("hidden", !pdfInfo.path);
+          btnVerPdf.classList.toggle("inline-flex", Boolean(pdfInfo.path));
+        }
         linkVerOferta.href = `ofertas.html?id=${encodeURIComponent(oferta.id)}`;
         linkVerOferta.classList.remove("hidden");
         linkVerOferta.classList.add("inline-flex");
@@ -876,6 +930,11 @@
         ofertaBadge.classList.add("hidden");
         ofertaInfo.textContent = "Esta oportunidad se sincroniza automáticamente con Pre-venta al avanzar a Visita o Cotización.";
         btnEnviarPreventa.classList.remove("hidden");
+        const btnVerPdf = document.getElementById("btn-crm-ver-pdf");
+        if (btnVerPdf) {
+          btnVerPdf.classList.add("hidden");
+          btnVerPdf.classList.remove("inline-flex");
+        }
         linkVerOferta.classList.add("hidden");
         linkVerOferta.classList.remove("inline-flex");
       }
@@ -2004,6 +2063,13 @@
 
     // Registrar actividad en bitácora
     document.getElementById("btn-agregar-actividad")?.addEventListener("click", agregarActividad);
+
+    document.getElementById("btn-crm-ver-pdf")?.addEventListener("click", () => {
+      const pdf = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(oportunidadActual?._oferta) : null;
+      if (pdf?.path && typeof abrirVisorPdfStorage === "function") {
+        abrirVisorPdfStorage(pdf);
+      }
+    });
 
     // Interesados (Seguimiento)
     document.getElementById("drawer-interesado-select")?.addEventListener("change", (e) => {

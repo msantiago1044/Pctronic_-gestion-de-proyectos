@@ -32,7 +32,7 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <script defer src="assets/js/config.js"></script>
 <script defer src="assets/js/supabaseClient.js"></script>
-<script defer src="assets/js/util.js?v=2.3"></script>
+<script defer src="assets/js/util.js?v=2.5"></script>
 </head>
 <body data-page="crm" data-title="CRM Comercial" class="font-display bg-gray-50 text-gray-900 antialiased overflow-x-hidden">
 
@@ -76,9 +76,9 @@
     <!-- KPIs Comerciales -->
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" id="kpi-cards">
       <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-        <p class="text-xs font-medium text-gray-500">Pipeline Ponderado</p>
+        <p class="text-xs font-medium text-gray-500">Valor en Pipeline</p>
         <p id="kpi-pipeline" class="mt-1 text-xl font-bold text-gray-900">$ 0</p>
-        <p class="text-[11px] text-gray-500 mt-0.5">Valor ajustado por probabilidad</p>
+        <p class="text-[11px] text-gray-500 mt-0.5">Total de oportunidades abiertas</p>
       </div>
       <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
         <p class="text-xs font-medium text-gray-500">Oportunidades Abiertas</p>
@@ -314,6 +314,10 @@
             class="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 shadow-sm transition-colors">
             <span class="material-symbols-outlined text-[15px]" aria-hidden="true">send</span> Enviar a Ofertas Pre-venta
           </button>
+          <button id="btn-crm-ver-pdf" type="button"
+            class="hidden items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 transition-colors">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">picture_as_pdf</span> Ver Oferta PDF
+          </button>
           <a id="link-ver-oferta" href="ofertas.html"
             class="hidden items-center gap-1 rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition-colors">
             Ver en Pre-venta →
@@ -414,9 +418,15 @@
       </div>
 
       <div>
-        <label class="block font-medium text-gray-500 mb-1">Valor de la Oferta (COP)</label>
+        <label id="drawer-valor-label" for="drawer-valor" class="block font-medium text-gray-500 mb-1">Valor estimado de la Oferta (COP)</label>
         <input id="drawer-valor" type="text" inputmode="decimal" placeholder="0"
           class="input-moneda w-full rounded-lg border-gray-300 text-xs font-semibold focus:border-primary focus:ring-primary" />
+      </div>
+
+      <div id="drawer-valor-con-impuestos-wrap" class="hidden">
+        <label for="drawer-valor-con-impuestos" class="block font-medium text-gray-500 mb-1">Valor de oferta con impuestos incluidos (COP)</label>
+        <input id="drawer-valor-con-impuestos" type="text" readonly
+          class="w-full rounded-lg border-gray-200 bg-gray-50 text-xs font-semibold text-emerald-700" />
       </div>
 
       <div>

@@ -25,7 +25,7 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <script defer src="assets/js/config.js"></script>
 <script defer src="assets/js/supabaseClient.js"></script>
-<script defer src="assets/js/util.js?v=2.3"></script>
+<script defer src="assets/js/util.js?v=2.5"></script>
 </head>
 <body data-page="ofertas" data-title="Ofertas Pre-venta" class="font-display bg-gray-50 text-gray-900 antialiased overflow-x-hidden">
 
@@ -287,6 +287,34 @@
       </div>
     </div>
 
+    <!-- Oferta Comercial en PDF -->
+    <div class="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p class="text-xs font-bold text-rose-950 flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[17px] text-rose-600" aria-hidden="true">picture_as_pdf</span>
+            Oferta Comercial en PDF (.pdf)
+          </p>
+          <p id="oferta-pdf-estado" class="text-[11px] text-rose-800 mt-0.5">Sin PDF de oferta adjunto todavía.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-oferta-pdf-ver" type="button"
+            class="hidden items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">visibility</span> Ver PDF
+          </button>
+          <button id="btn-oferta-pdf-descargar" type="button"
+            class="hidden items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">download</span> Descargar
+          </button>
+          <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 shadow-sm">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">upload_file</span>
+            <span id="oferta-pdf-btn-lbl">Subir PDF</span>
+            <input id="oferta-pdf-input" type="file" accept=".pdf,application/pdf" class="sr-only" />
+          </label>
+        </div>
+      </div>
+    </div>
+
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
       <div>
         <label class="block font-medium text-gray-500 mb-1">Estado</label>
@@ -331,6 +359,16 @@
       <div id="drawer-valor-wrap">
         <label class="block font-medium text-gray-500 mb-1">Valor estimado (COP)</label>
         <input id="drawer-valor" type="text" inputmode="decimal" placeholder="0"
+          class="input-moneda w-full rounded-lg border-gray-300 text-xs font-semibold focus:border-primary focus:ring-primary" />
+      </div>
+      <div id="drawer-valor-antes-wrap" class="hidden">
+        <label for="drawer-valor-antes" class="block font-medium text-gray-500 mb-1">Valor de oferta antes de impuestos (COP)</label>
+        <input id="drawer-valor-antes" type="text" inputmode="decimal" placeholder="0"
+          class="input-moneda w-full rounded-lg border-gray-300 text-xs font-semibold focus:border-primary focus:ring-primary" />
+      </div>
+      <div id="drawer-valor-con-wrap" class="hidden">
+        <label for="drawer-valor-con" class="block font-medium text-gray-500 mb-1">Valor de oferta con impuestos incluidos (COP)</label>
+        <input id="drawer-valor-con" type="text" inputmode="decimal" placeholder="0"
           class="input-moneda w-full rounded-lg border-gray-300 text-xs font-semibold focus:border-primary focus:ring-primary" />
       </div>
       <div>

@@ -215,8 +215,11 @@
           const subs = Array.isArray(o.subtareas) ? o.subtareas : [];
           const hechas = subs.filter((s) => s.hecha).length;
           const excelInfo = obtenerExcelDeOferta(o);
+          const pdfInfo = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(o) : { path: null, nombre: null };
+          const valoresOf = typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(o) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+          const conArchivo = tieneArchivoOferta(o);
           const proyId = obtenerProyectoIdDeOferta(o);
-          const mostrarEnviarComercial = estadoNorm === "finalizado" && Boolean(excelInfo.path);
+          const mostrarEnviarComercial = estadoNorm === "finalizado" && conArchivo;
 
           return `
             <div draggable="true" class="card-oferta group rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm hover:shadow-md hover:border-primary/40 transition-all cursor-grab active:cursor-grabbing" data-id="${o.id}">
@@ -224,6 +227,7 @@
                 <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold ${pr.badge}">${pr.label}</span>
                 <div class="flex items-center gap-1 flex-wrap justify-end">
                   ${o.plazo_ejecucion ? `<span class="inline-flex items-center gap-0.5 rounded-md bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-medium text-sky-700" title="Plazo de ejecución"><span class="material-symbols-outlined text-[12px]">schedule</span>${escapeHtml(o.plazo_ejecucion)}</span>` : ""}
+                  ${pdfInfo.path ? `<button type="button" data-action="ver-pdf" data-oferta-id="${o.id}" class="inline-flex items-center gap-0.5 rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100" title="Visualizar ${escapeHtml(pdfInfo.nombre || "Oferta.pdf")}"><span class="material-symbols-outlined text-[12px]">picture_as_pdf</span> Ver PDF</button>` : ""}
                   ${excelInfo.path ? `<button type="button" data-action="descargar-excel" data-oferta-id="${o.id}" class="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100" title="Descargar ${escapeHtml(excelInfo.nombre || "Cotizacion.xlsx")}"><span class="material-symbols-outlined text-[12px]">download</span> Excel</button>` : ""}
                   ${o.oportunidad_id ? `<span class="inline-flex items-center gap-0.5 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700" title="Vinculada al CRM"><span class="material-symbols-outlined text-[12px]">handshake</span> CRM</span>` : ""}
                   ${proyId ? `<a href="proyecto-detalle.html?id=${encodeURIComponent(proyId)}" class="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700" title="Abrir proyecto operativo"><span class="material-symbols-outlined text-[12px]">rocket_launch</span> Ver Proyecto</a>` : ""}
@@ -231,9 +235,15 @@
               </div>
               <h3 class="text-xs font-bold text-gray-900 group-hover:text-primary line-clamp-2">${escapeHtml(o.titulo)}</h3>
               <p class="mt-1 text-[11px] text-gray-500 truncate">${escapeHtml(o.clientes?.nombre || "Sin cliente")}${o.empresas?.nombre ? " · " + escapeHtml(o.empresas.nombre) : ""}</p>
-              ${excelInfo.nombre ? `<p class="mt-1 text-[10px] text-emerald-700 truncate flex items-center gap-1"><span class="material-symbols-outlined text-[12px]">table_view</span>${escapeHtml(excelInfo.nombre)}</p>` : ""}
-              <div class="mt-3 flex items-center justify-between border-t border-gray-100 pt-2 text-xs">
-                <span class="font-bold text-gray-900">${formatoMoneda(o.valor_estimado)}</span>
+              ${pdfInfo.nombre ? `<p class="mt-1 text-[10px] text-rose-700 truncate flex items-center gap-1"><span class="material-symbols-outlined text-[12px]">picture_as_pdf</span>${escapeHtml(pdfInfo.nombre)}</p>` : ""}
+              ${excelInfo.nombre ? `<p class="mt-0.5 text-[10px] text-emerald-700 truncate flex items-center gap-1"><span class="material-symbols-outlined text-[12px]">table_view</span>${escapeHtml(excelInfo.nombre)}</p>` : ""}
+              <div class="mt-3 flex items-center justify-between border-t border-gray-100 pt-2 text-xs gap-2">
+                ${conArchivo && (valoresOf.antesImpuestos > 0 || valoresOf.conImpuestos > 0)
+                  ? `<div class="space-y-0.5">
+                      <div class="font-bold text-gray-900 text-[11px]">Antes imp.: ${formatoMoneda(valoresOf.antesImpuestos || o.valor_estimado)}</div>
+                      ${valoresOf.conImpuestos > 0 ? `<div class="font-semibold text-emerald-700 text-[10px]">Con imp.: ${formatoMoneda(valoresOf.conImpuestos)}</div>` : ""}
+                    </div>`
+                  : `<span class="font-bold text-gray-900">${formatoMoneda(o.valor_estimado)}</span>`}
                 ${subs.length ? `<span class="text-[10px] text-gray-500 flex items-center gap-0.5"><span class="material-symbols-outlined text-[13px]">checklist</span>${hechas}/${subs.length}</span>` : ""}
               </div>
               <div class="mt-2 flex items-center justify-between text-[10px] text-gray-400">
@@ -281,6 +291,12 @@
             const pr = PRIORIDADES[o.prioridad] || PRIORIDADES.media;
             const subs = Array.isArray(o.subtareas) ? o.subtareas : [];
             const hechas = subs.filter((s) => s.hecha).length;
+            const valoresOf = typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(o) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+            const conArchivo = tieneArchivoOferta(o);
+            const celdaValor =
+              conArchivo && (valoresOf.antesImpuestos > 0 || valoresOf.conImpuestos > 0)
+                ? `<div>${formatoMoneda(valoresOf.antesImpuestos || o.valor_estimado)} <span class="text-[10px] font-normal text-gray-500">antes imp.</span></div>${valoresOf.conImpuestos > 0 ? `<div class="text-[11px] text-emerald-700">${formatoMoneda(valoresOf.conImpuestos)} <span class="text-[10px] font-normal">con imp.</span></div>` : ""}`
+                : formatoMoneda(o.valor_estimado);
             return `
               <tr class="hover:bg-gray-50 cursor-pointer" data-id="${o.id}">
                 <td class="px-4 py-3 font-bold text-gray-900">${escapeHtml(o.titulo)}</td>
@@ -288,7 +304,7 @@
                 <td class="px-4 py-3"><span class="rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${est.badge}">${est.label}</span></td>
                 <td class="px-4 py-3"><span class="rounded-md border px-2 py-0.5 text-[10px] font-semibold ${pr.badge}">${pr.label}</span></td>
                 <td class="px-4 py-3 text-gray-600">${escapeHtml(o.profiles?.nombre_completo || "Sin asignar")}</td>
-                <td class="px-4 py-3 font-semibold text-gray-900">${formatoMoneda(o.valor_estimado)}</td>
+                <td class="px-4 py-3 font-semibold text-gray-900">${celdaValor}</td>
                 <td class="px-4 py-3 text-gray-500">${o.fecha_limite ? formatoFecha(o.fecha_limite) : "—"}</td>
                 <td class="px-4 py-3 text-right text-gray-500">${subs.length ? `${hechas}/${subs.length}` : "—"}</td>
               </tr>`;
@@ -320,11 +336,13 @@
   }
 
   function renderAdjuntos() {
-    const lista = Array.isArray(ofertaActual?.adjuntos) ? ofertaActual.adjuntos : [];
+    const lista = (Array.isArray(ofertaActual?.adjuntos) ? ofertaActual.adjuntos : [])
+      .map((a, i) => ({ a, i }))
+      .filter(({ a }) => a && a.tipo !== "oferta_pdf" && a.tipo !== "valores_oferta");
     const cont = document.getElementById("drawer-adjuntos-lista");
     cont.innerHTML = lista.length
       ? lista
-          .map((a, i) => {
+          .map(({ a, i }) => {
             const href = (typeof urlSegura === "function" ? urlSegura(a.url) : "") || "#";
             return `
           <div class="flex items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/70 px-3 py-1.5 text-xs">
@@ -379,9 +397,82 @@
     if (o.archivo_cotizacion_path) {
       return { path: o.archivo_cotizacion_path, nombre: o.archivo_cotizacion_nombre || "Cotizacion.xlsx" };
     }
-    const adj = Array.isArray(o.adjuntos) ? o.adjuntos.find((a) => a && a.storage_path) : null;
+    const adj = Array.isArray(o.adjuntos)
+      ? o.adjuntos.find(
+          (a) => a && a.storage_path && a.tipo !== "oferta_pdf" && a.tipo !== "valores_oferta" && !/\.pdf$/i.test(String(a.nombre || ""))
+        )
+      : null;
     if (adj) return { path: adj.storage_path, nombre: adj.nombre || "Cotizacion.xlsx" };
     return { path: null, nombre: null };
+  }
+
+  function tieneArchivoOferta(o) {
+    const tieneExcel = Boolean(obtenerExcelDeOferta(o).path);
+    const tienePdf = Boolean(typeof obtenerPdfDeOferta === "function" && obtenerPdfDeOferta(o).path);
+    return tieneExcel || tienePdf;
+  }
+
+  function guardarValoresEnAdjuntos(adjuntosActuales, antes, con) {
+    const base = Array.isArray(adjuntosActuales)
+      ? adjuntosActuales.filter((a) => a && a.tipo !== "valores_oferta")
+      : [];
+    base.push({
+      tipo: "valores_oferta",
+      valor_antes_impuestos: Number(antes || 0),
+      valor_con_impuestos: Number(con || 0),
+    });
+    return base;
+  }
+
+  function pintarBloquePdfOferta(o) {
+    const estadoEl = document.getElementById("oferta-pdf-estado");
+    const btnVer = document.getElementById("btn-oferta-pdf-ver");
+    const btnDesc = document.getElementById("btn-oferta-pdf-descargar");
+    const btnLbl = document.getElementById("oferta-pdf-btn-lbl");
+    const { path, nombre } = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(o) : { path: null, nombre: null };
+
+    if (path) {
+      if (estadoEl) estadoEl.textContent = `PDF adjunto: ${nombre}`;
+      if (btnVer) {
+        btnVer.classList.remove("hidden");
+        btnVer.classList.add("inline-flex");
+      }
+      if (btnDesc) {
+        btnDesc.classList.remove("hidden");
+        btnDesc.classList.add("inline-flex");
+      }
+      if (btnLbl) btnLbl.textContent = "Reemplazar PDF";
+    } else {
+      if (estadoEl) estadoEl.textContent = "Sin PDF de oferta adjunto todavía.";
+      if (btnVer) {
+        btnVer.classList.add("hidden");
+        btnVer.classList.remove("inline-flex");
+      }
+      if (btnDesc) {
+        btnDesc.classList.add("hidden");
+        btnDesc.classList.remove("inline-flex");
+      }
+      if (btnLbl) btnLbl.textContent = "Subir PDF";
+    }
+  }
+
+  function pintarCamposValorOferta(o) {
+    const wrapEst = document.getElementById("drawer-valor-wrap");
+    const wrapAntes = document.getElementById("drawer-valor-antes-wrap");
+    const wrapCon = document.getElementById("drawer-valor-con-wrap");
+    const inpAntes = document.getElementById("drawer-valor-antes");
+    const inpCon = document.getElementById("drawer-valor-con");
+    const conArchivo = tieneArchivoOferta(o);
+    const valores = typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(o) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+
+    if (wrapEst) wrapEst.classList.toggle("hidden", conArchivo);
+    if (wrapAntes) wrapAntes.classList.toggle("hidden", !conArchivo);
+    if (wrapCon) wrapCon.classList.toggle("hidden", !conArchivo);
+
+    if (conArchivo) {
+      if (inpAntes) establecerValorMoneda(inpAntes, valores.definido ? valores.antesImpuestos : (o?.valor_estimado || 0));
+      if (inpCon) establecerValorMoneda(inpCon, valores.definido ? valores.conImpuestos : 0);
+    }
   }
 
   function pintarBloqueExcelOferta(o) {
@@ -450,7 +541,7 @@
     selComercial.value = comercialId || "";
 
     const estadoNorm = normalizarEstadoOferta(o?.estado);
-    const tieneExcel = Boolean(obtenerExcelDeOferta(o).path);
+    const tieneArchivo = tieneArchivoOferta(o);
     const yaEnviada = estadoNorm === "enviado_comercial";
 
     if (yaEnviada) {
@@ -462,12 +553,12 @@
       if (infoEl) {
         infoEl.textContent = `Enviada a ${destNombre}${fechaTxt}. El comercial responsable ya fue notificado y ve el estado actualizado en el CRM.`;
       }
-    } else if (estadoNorm === "finalizado" && tieneExcel) {
+    } else if (estadoNorm === "finalizado" && tieneArchivo) {
       if (banner) banner.classList.remove("hidden");
       if (badgeEl) badgeEl.classList.add("hidden");
       if (controles) controles.classList.remove("hidden");
       if (infoEl) {
-        infoEl.textContent = "Cotización finalizada con Excel cargado. Ya puedes enviarla al comercial responsable.";
+        infoEl.textContent = "Oferta finalizada con archivo cargado. Ya puedes enviarla al comercial responsable.";
       }
       btnEnviar.innerHTML = `<span class="material-symbols-outlined text-[15px]" aria-hidden="true">send</span> Enviar al Comercial`;
     } else {
@@ -506,6 +597,8 @@
     pintarBannerEnvioComercial(ofertaActual);
     pintarBannerProyectoOferta(ofertaActual);
     pintarBloqueExcelOferta(ofertaActual);
+    pintarBloquePdfOferta(ofertaActual);
+    pintarCamposValorOferta(ofertaActual);
     renderSubtareas();
     renderAdjuntos();
     renderRelevos();
@@ -522,12 +615,12 @@
     }, 200);
   }
 
-  // Envío directo al Comercial (solo en Finalizado con Excel cargado)
+  // Envío directo al Comercial (solo en Finalizado con archivo de oferta cargado)
   function abrirModalEnviarComercial(id, origen = "kanban") {
     const o = ofertas.find((x) => x.id === id);
     if (!o) return;
-    if (normalizarEstadoOferta(o.estado) !== "finalizado" || !obtenerExcelDeOferta(o).path) {
-      mostrarAviso("Para enviar al Comercial, la oferta debe estar en Finalizado y tener el Excel de la cotización cargado.", "error");
+    if (normalizarEstadoOferta(o.estado) !== "finalizado" || !tieneArchivoOferta(o)) {
+      mostrarAviso("Para enviar al Comercial, la oferta debe estar en Finalizado y tener el PDF o Excel cargado.", "error");
       return;
     }
     envioComercialPendiente = { id, origen };
@@ -551,11 +644,13 @@
     envioComercialPendiente = null;
   }
 
-  async function actualizarEstadoOfertaConFallback(id, { estado, comercialDestinoId, enviadoComercialAt, responsableId, historial, ahoraIso }) {
+  async function actualizarEstadoOfertaConFallback(id, { estado, comercialDestinoId, enviadoComercialAt, responsableId, historial, adjuntos, valorEstimado, ahoraIso }) {
     const payloadBase = {
       estado,
       responsable_id: responsableId,
       historial_relevos: historial,
+      ...(adjuntos !== undefined ? { adjuntos } : {}),
+      ...(valorEstimado !== undefined ? { valor_estimado: valorEstimado } : {}),
       updated_at: ahoraIso,
     };
     const payloadCompleto = {
@@ -596,13 +691,25 @@
     const o = ofertas.find((x) => x.id === id);
     if (!o) return;
     const estadoNormActual = normalizarEstadoOferta(o.estado);
-    if (estadoNormActual !== "finalizado" || !obtenerExcelDeOferta(o).path) {
-      mostrarAviso("Para enviar al Comercial, la oferta debe estar en Finalizado y tener el Excel de la cotización cargado.", "error");
+    if (estadoNormActual !== "finalizado" || !tieneArchivoOferta(o)) {
+      mostrarAviso("Para enviar al Comercial, la oferta debe estar en Finalizado y tener el PDF o Excel cargado.", "error");
       return;
     }
     const destinoId = comercialId || obtenerComercialSugerido(o) || null;
     const mismoPreventaId = o.responsable_id || usuarioActualId || null;
     const ahoraIso = new Date().toISOString();
+    let adjuntosActualizados = Array.isArray(o.adjuntos) ? [...o.adjuntos] : [];
+    const valoresPrevios = typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(o) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+    let antesImp = valoresPrevios.antesImpuestos;
+    let conImp = valoresPrevios.conImpuestos;
+    if (desdeDrawer && ofertaActual?.id === id) {
+      antesImp = valorMoneda(document.getElementById("drawer-valor-antes"));
+      conImp = valorMoneda(document.getElementById("drawer-valor-con"));
+      adjuntosActualizados = guardarValoresEnAdjuntos(adjuntosActualizados, antesImp, conImp);
+      o.adjuntos = adjuntosActualizados;
+      ofertaActual.adjuntos = adjuntosActualizados;
+    }
+    const valorRealOferta = antesImp || conImp || Number(o.valor_estimado || 0);
     const historial = Array.isArray(o.historial_relevos) ? [...o.historial_relevos] : [];
     historial.push({
       fecha: ahoraIso,
@@ -621,16 +728,19 @@
         enviadoComercialAt: ahoraIso,
         responsableId: mismoPreventaId,
         historial,
+        adjuntos: adjuntosActualizados,
+        valorEstimado: valorRealOferta,
         ahoraIso,
       });
 
-      // Mantener sincronizada la oportunidad CRM en etapa 'cotizacion' (lista para que el comercial la envíe al cliente)
+      // Mantener sincronizada la oportunidad CRM en etapa 'cotizacion' y con el valor actualizado de la oferta
       const linkedOp = obtenerOportunidadDeOferta(o);
       const opId = o.oportunidad_id || linkedOp?.id || null;
       if (opId) {
         const etapasAnteriores = ["por_revisar", "prospecto", "visita", "cotizacion"];
         const patchOp = {
           oferta_preventa_id: id,
+          valor_estimado: valorRealOferta,
           updated_at: ahoraIso,
         };
         if (!linkedOp?.etapa || etapasAnteriores.includes(linkedOp.etapa)) {
@@ -693,9 +803,9 @@
     if (estadoActualNorm === nuevoNorm) return;
 
     if (nuevoNorm === "enviado_comercial") {
-      if (estadoActualNorm !== "finalizado" || !obtenerExcelDeOferta(o).path) {
+      if (estadoActualNorm !== "finalizado" || !tieneArchivoOferta(o)) {
         mostrarAviso(
-          "Para enviar al Comercial, primero pasa la oferta a Finalizado y carga el Excel de la cotización.",
+          "Para enviar al Comercial, primero pasa la oferta a Finalizado y carga el PDF o Excel de la oferta.",
           "error"
         );
         if (origen === "drawer" && ofertaActual) {
@@ -802,6 +912,14 @@
 
     const trmRaw = document.getElementById("oferta-trm")?.value.trim() || "";
     const trmVal = trmRaw === "" ? null : Number(trmRaw);
+    const conArchivo = tieneArchivoOferta(ofertaActual);
+    let valorFinal = valorMoneda(document.getElementById("drawer-valor"));
+    if (conArchivo) {
+      const antesImp = valorMoneda(document.getElementById("drawer-valor-antes"));
+      const conImp = valorMoneda(document.getElementById("drawer-valor-con"));
+      ofertaActual.adjuntos = guardarValoresEnAdjuntos(ofertaActual.adjuntos, antesImp, conImp);
+      valorFinal = antesImp || conImp || 0;
+    }
 
     const payloadBase = {
       titulo,
@@ -811,7 +929,7 @@
       prioridad: document.getElementById("drawer-prioridad").value,
       fecha_limite: document.getElementById("drawer-fecha").value || null,
       plazo_ejecucion: document.getElementById("of-plazo").value.trim() || null,
-      valor_estimado: valorMoneda(document.getElementById("drawer-valor")),
+      valor_estimado: valorFinal,
       descripcion: document.getElementById("drawer-descripcion").value.trim() || null,
       informe_levantamiento: document.getElementById("drawer-informe").value.trim() || null,
       subtareas: ofertaActual.subtareas || [],
@@ -827,6 +945,18 @@
         error = retry.error;
       }
       if (error) throw error;
+
+      const linkedOp = obtenerOportunidadDeOferta(ofertaActual);
+      const opId = ofertaActual.oportunidad_id || linkedOp?.id || null;
+      if (opId && (conArchivo || normalizarEstadoOferta(ofertaActual.estado) === "enviado_comercial")) {
+        try {
+          await window.sb
+            .from("crm_oportunidades")
+            .update({ valor_estimado: valorFinal, updated_at: new Date().toISOString() })
+            .eq("id", opId);
+        } catch (errSync) { /* no bloqueante */ }
+      }
+
       mostrarAviso("Oferta actualizada.", "exito");
       cerrarDrawer();
       await cargarDatos();
@@ -870,9 +1000,17 @@
       const { error: errUp } = await window.sb.storage.from("documentos").upload(storagePath, file, { upsert: true });
       if (errUp) throw errUp;
 
+      const prevValores = typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(ofertaActual) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+      let adjActualesSync = Array.isArray(ofertaActual.adjuntos) ? [...ofertaActual.adjuntos] : [];
+      const autoAntes = ventaTotal > 0 && prevValores.antesImpuestos === 0 ? Math.round(ventaTotal) : 0;
+      if (autoAntes > 0) {
+        adjActualesSync = guardarValoresEnAdjuntos(adjActualesSync, autoAntes, prevValores.conImpuestos || 0);
+      }
+
       const patch = {
         archivo_cotizacion_path: storagePath,
         archivo_cotizacion_nombre: file.name,
+        ...(autoAntes > 0 ? { adjuntos: adjActualesSync, valor_estimado: autoAntes } : {}),
         updated_at: new Date().toISOString(),
       };
       if (trmDetectada) patch.trm_oferta = trmDetectada;
@@ -882,15 +1020,22 @@
         const msg = String(errDb.message || "");
         if (errDb.code === "42703" || errDb.code === "PGRST204" || /archivo_cotizacion|trm_oferta/i.test(msg)) {
           // Fallback seguro en adjuntos JSONB si la migración SQL aún no se ejecuta
-          const adjActuales = Array.isArray(ofertaActual.adjuntos) ? ofertaActual.adjuntos.filter((a) => !a.storage_path) : [];
+          const adjActuales = adjActualesSync.filter(
+            (a) => !a.storage_path || a.tipo === "oferta_pdf" || a.tipo === "valores_oferta" || /\.pdf$/i.test(String(a.nombre || ""))
+          );
           const urlPub = window.sb.storage.from("documentos").getPublicUrl(storagePath).data.publicUrl;
           adjActuales.push({ id: Date.now(), nombre: file.name, url: urlPub, storage_path: storagePath });
           const { error: errAdj } = await window.sb
             .from("crm_ofertas_preventa")
-            .update({ adjuntos: adjActuales, updated_at: new Date().toISOString() })
+            .update({
+              adjuntos: adjActuales,
+              ...(autoAntes > 0 ? { valor_estimado: autoAntes } : {}),
+              updated_at: new Date().toISOString(),
+            })
             .eq("id", ofertaActual.id);
           if (errAdj) throw errAdj;
           ofertaActual.adjuntos = adjActuales;
+          if (autoAntes > 0) ofertaActual.valor_estimado = autoAntes;
           renderAdjuntos();
         } else {
           throw errDb;
@@ -898,10 +1043,15 @@
       } else {
         ofertaActual.archivo_cotizacion_path = storagePath;
         ofertaActual.archivo_cotizacion_nombre = file.name;
+        if (autoAntes > 0) {
+          ofertaActual.adjuntos = adjActualesSync;
+          ofertaActual.valor_estimado = autoAntes;
+        }
         if (trmDetectada) ofertaActual.trm_oferta = trmDetectada;
       }
 
       pintarBloqueExcelOferta(ofertaActual);
+      pintarCamposValorOferta(ofertaActual);
       pintarBannerEnvioComercial(ofertaActual);
       if (prevEl && itemsCount > 0) {
         prevEl.textContent = `Detectados ${itemsCount} ítem(s) · Venta CD: ${formatoMoneda(ventaTotal)}${trmDetectada ? ` · TRM ${trmDetectada}` : ""}`;
@@ -936,6 +1086,75 @@
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch (err) {
       manejarError(err, "No se pudo descargar el archivo Excel");
+    }
+  }
+
+  async function subirPdfOferta(file) {
+    if (!ofertaActual || !file) return;
+    const esPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (!esPdf) {
+      mostrarAviso("Selecciona un archivo en formato PDF (.pdf).", "error");
+      return;
+    }
+    const estadoEl = document.getElementById("oferta-pdf-estado");
+    if (estadoEl) estadoEl.textContent = `Subiendo ${file.name}...`;
+
+    try {
+      const nombreLimpio = file.name.replace(/[^\w.\-]+/g, "_");
+      const storagePath = `ofertas/${ofertaActual.id}/${Date.now()}_${nombreLimpio}`;
+      const { error: errUp } = await window.sb.storage
+        .from("documentos")
+        .upload(storagePath, file, { upsert: true, contentType: "application/pdf" });
+      if (errUp) throw errUp;
+
+      const adjActuales = Array.isArray(ofertaActual.adjuntos)
+        ? ofertaActual.adjuntos.filter((a) => a && a.tipo !== "oferta_pdf" && !/\.pdf$/i.test(String(a.nombre || "")))
+        : [];
+      adjActuales.push({
+        id: Date.now(),
+        tipo: "oferta_pdf",
+        nombre: file.name,
+        storage_path: storagePath,
+        uploaded_at: new Date().toISOString(),
+      });
+
+      const { error: errDb } = await window.sb
+        .from("crm_ofertas_preventa")
+        .update({ adjuntos: adjActuales, updated_at: new Date().toISOString() })
+        .eq("id", ofertaActual.id);
+      if (errDb) throw errDb;
+
+      ofertaActual.adjuntos = adjActuales;
+      pintarBloquePdfOferta(ofertaActual);
+      pintarCamposValorOferta(ofertaActual);
+      pintarBannerEnvioComercial(ofertaActual);
+      renderAdjuntos();
+      mostrarAviso("PDF de oferta cargado.", "exito");
+      await cargarDatos();
+    } catch (err) {
+      manejarError(err, "No se pudo subir el PDF de la oferta");
+      pintarBloquePdfOferta(ofertaActual);
+    }
+  }
+
+  async function descargarPdfOferta(ofertaObj = ofertaActual) {
+    if (!ofertaObj) return;
+    const { path, nombre } = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(ofertaObj) : { path: null, nombre: null };
+    if (!path) return;
+    try {
+      const { data: blob, error } = await window.sb.storage.from("documentos").download(path);
+      if (error) throw error;
+      const pdfBlob = new Blob([blob], { type: "application/pdf" });
+      const url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nombre || "Oferta.pdf";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      manejarError(err, "No se pudo descargar el PDF");
     }
   }
 
@@ -1425,6 +1644,11 @@
         const of = ofertas.find((x) => x.id === ofertaId);
         if (of) enviarOfertaAlComercial(ofertaId, obtenerComercialSugerido(of), "", { desdeDrawer: false });
       }
+      else if (action === "ver-pdf") {
+        const of = ofertas.find((x) => x.id === ofertaId);
+        const pdf = of && typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(of) : null;
+        if (pdf?.path && typeof abrirVisorPdfStorage === "function") abrirVisorPdfStorage(pdf);
+      }
       else if (action === "descargar-excel") {
         const of = ofertas.find((x) => x.id === ofertaId);
         if (of) descargarExcelOferta(of);
@@ -1477,6 +1701,16 @@
       e.target.value = "";
       if (file) subirExcelOferta(file);
     });
+    document.getElementById("oferta-pdf-input")?.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (file) subirPdfOferta(file);
+    });
+    document.getElementById("btn-oferta-pdf-ver")?.addEventListener("click", () => {
+      const pdf = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(ofertaActual) : null;
+      if (pdf?.path && typeof abrirVisorPdfStorage === "function") abrirVisorPdfStorage(pdf);
+    });
+    document.getElementById("btn-oferta-pdf-descargar")?.addEventListener("click", () => descargarPdfOferta(ofertaActual));
 
     // Modal Puente de Cierre Ganado -> Nuevo Proyecto
     document.getElementById("btn-puente-cerrar")?.addEventListener("click", cerrarModalPuenteOferta);
