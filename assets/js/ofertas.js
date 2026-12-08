@@ -39,6 +39,7 @@
   let oportunidadesPorOfertaId = new Map();
   let vistaActual = localStorage.getItem("pctronic_ofertas_vista") || "tablero";
   let relevoPendiente = null; // { id, nuevoEstado, origen }
+  let cambioEtapaOfertaPendiente = null; // { id, deEstado, nuevoEstado, origen }
   let envioComercialPendiente = null; // { id, origen }
   let arrastrandoId = null;
   let puenteExcelData = null; // { items, trm_cotizacion, inicio, archivoNombre }
@@ -217,6 +218,7 @@
           const excelInfo = obtenerExcelDeOferta(o);
           const pdfInfo = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(o) : { path: null, nombre: null };
           const valoresOf = typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(o) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+          const cambioCliente = obtenerUltimoCambioCliente(o);
           const conArchivo = tieneArchivoOferta(o);
           const proyId = obtenerProyectoIdDeOferta(o);
           const mostrarEnviarComercial = estadoNorm === "finalizado" && conArchivo;
@@ -235,6 +237,11 @@
               </div>
               <h3 class="text-xs font-bold text-gray-900 group-hover:text-primary line-clamp-2">${escapeHtml(o.titulo)}</h3>
               <p class="mt-1 text-[11px] text-gray-500 truncate">${escapeHtml(o.clientes?.nombre || "Sin cliente")}${o.empresas?.nombre ? " · " + escapeHtml(o.empresas.nombre) : ""}</p>
+              ${cambioCliente ? `
+              <div class="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-[10px] text-amber-950">
+                <p class="font-bold flex items-center gap-1 text-amber-800"><span class="material-symbols-outlined text-[13px]">replay</span> Cambio solicitado por cliente</p>
+                <p class="mt-0.5 line-clamp-3">${escapeHtml(cambioCliente.nota)}</p>
+              </div>` : ""}
               ${pdfInfo.nombre ? `<p class="mt-1 text-[10px] text-rose-700 truncate flex items-center gap-1"><span class="material-symbols-outlined text-[12px]">picture_as_pdf</span>${escapeHtml(pdfInfo.nombre)}</p>` : ""}
               ${excelInfo.nombre ? `<p class="mt-0.5 text-[10px] text-emerald-700 truncate flex items-center gap-1"><span class="material-symbols-outlined text-[12px]">table_view</span>${escapeHtml(excelInfo.nombre)}</p>` : ""}
               <div class="mt-3 flex items-center justify-between border-t border-gray-100 pt-2 text-xs gap-2">
@@ -528,6 +535,36 @@
     }
   }
 
+  function obtenerUltimoCambioCliente(o) {
+    if (!o || normalizarEstadoOferta(o.estado) !== "en_proceso") return null;
+    const lista = Array.isArray(o.historial_relevos) ? o.historial_relevos : [];
+    for (let i = lista.length - 1; i >= 0; i--) {
+      const r = lista[i];
+      if (!r) continue;
+      if (r.tipo === "cambio_cliente" && r.nota) return r;
+      const dest = normalizarEstadoOferta(r.a_estado);
+      if (dest === "finalizado" || dest === "enviado_comercial") break;
+    }
+    return null;
+  }
+
+  function pintarBannerCambioCliente(o) {
+    const banner = document.getElementById("drawer-banner-cambio-cliente");
+    const metaEl = document.getElementById("drawer-cambio-cliente-meta");
+    const txtEl = document.getElementById("drawer-cambio-cliente-texto");
+    if (!banner) return;
+    const cambio = obtenerUltimoCambioCliente(o);
+    if (!cambio) {
+      banner.classList.add("hidden");
+      return;
+    }
+    banner.classList.remove("hidden");
+    const autor = cambio.autor_nombre || nombrePerfil(cambio.usuario_id || cambio.de_responsable_id) || "Comercial";
+    const fechaTxt = cambio.fecha ? ` · ${formatoFecha(cambio.fecha)}` : "";
+    if (metaEl) metaEl.textContent = `Reportado por ${autor}${fechaTxt}`;
+    if (txtEl) txtEl.textContent = cambio.nota;
+  }
+
   function pintarBannerEnvioComercial(o) {
     const banner = document.getElementById("drawer-banner-enviar-comercial");
     const badgeEl = document.getElementById("drawer-envio-comercial-badge");
@@ -594,6 +631,7 @@
       linkCrm.classList.remove("inline-flex");
     }
 
+    pintarBannerCambioCliente(ofertaActual);
     pintarBannerEnvioComercial(ofertaActual);
     pintarBannerProyectoOferta(ofertaActual);
     pintarBloqueExcelOferta(ofertaActual);
@@ -794,8 +832,8 @@
     }
   }
 
-  // Cambio directo de etapa conservando el mismo responsable de Pre-venta (sin modal de relevo)
-  async function abrirModalRelevo(id, nuevoEstado, origen = "kanban") {
+  // Cambio de etapa con comentario obligatorio conservando el mismo responsable de Pre-venta
+  function abrirModalRelevo(id, nuevoEstado, origen = "kanban") {
     const o = ofertas.find((x) => x.id === id);
     if (!o) return;
     const estadoActualNorm = normalizarEstadoOferta(o.estado);
@@ -813,8 +851,50 @@
         }
         return;
       }
-      await enviarOfertaAlComercial(id, obtenerComercialSugerido(o), "", { desdeDrawer: origen === "drawer" });
+      enviarOfertaAlComercial(id, obtenerComercialSugerido(o), "", { desdeDrawer: origen === "drawer" });
       return;
+    }
+
+    cambioEtapaOfertaPendiente = { id, deEstado: estadoActualNorm, nuevoEstado: nuevoNorm, origen };
+    const deLabel = ESTADOS[estadoActualNorm]?.label || estadoActualNorm;
+    const aLabel = ESTADOS[nuevoNorm]?.label || nuevoNorm;
+    const resEl = document.getElementById("oferta-cambio-resumen");
+    if (resEl) {
+      resEl.innerHTML = `Vas a mover <b>${escapeHtml(o.titulo)}</b> de <b>${escapeHtml(deLabel)}</b> a <b>${escapeHtml(aLabel)}</b>. Escribe un comentario del cambio:`;
+    }
+    const txtEl = document.getElementById("oferta-cambio-comentario");
+    if (txtEl) txtEl.value = "";
+    document.getElementById("modal-comentario-etapa")?.classList.remove("hidden");
+    setTimeout(() => txtEl?.focus(), 20);
+  }
+
+  function cerrarModalComentarioEtapaOferta(revertirSelect = true) {
+    document.getElementById("modal-comentario-etapa")?.classList.add("hidden");
+    if (revertirSelect && cambioEtapaOfertaPendiente?.origen === "drawer" && ofertaActual) {
+      document.getElementById("drawer-estado").value = normalizarEstadoOferta(ofertaActual.estado);
+    }
+    cambioEtapaOfertaPendiente = null;
+  }
+
+  async function confirmarCambioEtapaOferta() {
+    if (!cambioEtapaOfertaPendiente) return;
+    const txtEl = document.getElementById("oferta-cambio-comentario");
+    const comentario = txtEl?.value.trim() || "";
+    if (!comentario) {
+      mostrarAviso("Debes escribir un comentario para cambiar de etapa.", "error");
+      txtEl?.focus();
+      return;
+    }
+
+    const { id, deEstado, nuevoEstado, origen } = cambioEtapaOfertaPendiente;
+    const o = ofertas.find((x) => x.id === id);
+    if (!o) return cerrarModalComentarioEtapaOferta(false);
+
+    const btn = document.getElementById("btn-oferta-cambio-confirmar");
+    const textoOrig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Guardando...";
     }
 
     const mismoResp = o.responsable_id || usuarioActualId || null;
@@ -822,32 +902,49 @@
     const historial = Array.isArray(o.historial_relevos) ? [...o.historial_relevos] : [];
     historial.push({
       fecha: ahoraIso,
-      de_estado: estadoActualNorm,
-      a_estado: nuevoNorm,
+      de_estado: deEstado,
+      a_estado: nuevoEstado,
       de_responsable_id: mismoResp,
       a_responsable_id: mismoResp,
-      nota: null,
+      nota: comentario,
       usuario_id: usuarioActualId || null,
     });
 
     try {
       await actualizarEstadoOfertaConFallback(id, {
-        estado: nuevoNorm,
+        estado: nuevoEstado,
         responsableId: mismoResp,
         historial,
         ahoraIso,
       });
 
-      mostrarAviso(`Oferta movida a ${ESTADOS[nuevoNorm]?.label || nuevoNorm}`, "exito");
+      const opId = o.oportunidad_id || obtenerOportunidadDeOferta(o)?.id || null;
+      if (opId) {
+        try {
+          const aLabel = ESTADOS[nuevoEstado]?.label || nuevoEstado;
+          await window.sb.from("crm_actividades").insert({
+            oportunidad_id: opId,
+            tipo: "nota",
+            titulo: `Pre-venta movió oferta a ${aLabel}`,
+            descripcion: comentario,
+            creado_por: usuarioActualId || null,
+          });
+        } catch (errAct) { /* no bloqueante */ }
+      }
+
+      cerrarModalComentarioEtapaOferta(false);
+      mostrarAviso(`Oferta movida a ${ESTADOS[nuevoEstado]?.label || nuevoEstado}`, "exito");
       await cargarDatos();
       if (origen === "drawer" && ofertaActual?.id === id) {
         abrirDrawer(id);
       }
     } catch (err) {
-      if (origen === "drawer" && ofertaActual) {
-        document.getElementById("drawer-estado").value = estadoActualNorm;
-      }
       manejarError(err, "No se pudo actualizar el estado de la oferta");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = textoOrig;
+      }
     }
   }
 
@@ -1052,7 +1149,8 @@
 
       pintarBloqueExcelOferta(ofertaActual);
       pintarCamposValorOferta(ofertaActual);
-      pintarBannerEnvioComercial(ofertaActual);
+      pintarBannerCambioCliente(ofertaActual);
+    pintarBannerEnvioComercial(ofertaActual);
       if (prevEl && itemsCount > 0) {
         prevEl.textContent = `Detectados ${itemsCount} ítem(s) · Venta CD: ${formatoMoneda(ventaTotal)}${trmDetectada ? ` · TRM ${trmDetectada}` : ""}`;
       }
@@ -1127,7 +1225,8 @@
       ofertaActual.adjuntos = adjActuales;
       pintarBloquePdfOferta(ofertaActual);
       pintarCamposValorOferta(ofertaActual);
-      pintarBannerEnvioComercial(ofertaActual);
+      pintarBannerCambioCliente(ofertaActual);
+    pintarBannerEnvioComercial(ofertaActual);
       renderAdjuntos();
       mostrarAviso("PDF de oferta cargado.", "exito");
       await cargarDatos();
@@ -1744,6 +1843,9 @@
         abrirModalRelevo(ofertaActual.id, e.target.value, "drawer");
       }
     });
+    document.getElementById("btn-oferta-cambio-cerrar")?.addEventListener("click", () => cerrarModalComentarioEtapaOferta(true));
+    document.getElementById("btn-oferta-cambio-cancelar")?.addEventListener("click", () => cerrarModalComentarioEtapaOferta(true));
+    document.getElementById("btn-oferta-cambio-confirmar")?.addEventListener("click", confirmarCambioEtapaOferta);
 
     // Subtareas
     document.getElementById("btn-agregar-subtarea")?.addEventListener("click", () => {

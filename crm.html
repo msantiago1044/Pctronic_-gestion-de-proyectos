@@ -345,6 +345,25 @@
       </div>
     </div>
 
+    <!-- Banner Reversa a Pre-venta por Cambio Solicitado por el Cliente (etapa En Oferta / Cotización o Enviado al cliente) -->
+    <div id="drawer-banner-cambio-cliente" class="hidden rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p class="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[17px] text-amber-600" aria-hidden="true">replay</span>
+            ¿El cliente pidió cambios en la oferta?
+          </p>
+          <p class="text-[11px] text-amber-800 mt-0.5">
+            Registra los cambios solicitados por el cliente; la cotización volverá a En proceso en Pre-venta y se notificará al Preventa responsable.
+          </p>
+        </div>
+        <button id="btn-solicitar-cambio-preventa" type="button"
+          class="flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 shadow-sm transition-colors">
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">undo</span> Reversar / Pedir Cambio a Pre-venta
+        </button>
+      </div>
+    </div>
+
     <!-- Banner Ganada / Convertir en Proyecto -->
     <div id="drawer-banner-ganada" class="hidden rounded-xl border border-emerald-200 bg-emerald-50 p-4">
       <div class="flex items-start justify-between gap-3">
@@ -653,6 +672,41 @@
         </button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- ======================================================================== -->
+<!-- MODAL COMENTARIO OBLIGATORIO AL CAMBIAR ETAPA                            -->
+<!-- ======================================================================== -->
+<div id="modal-cambio-etapa" role="dialog" aria-modal="true" aria-labelledby="modal-cambio-etapa-titulo"
+  class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
+  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
+    <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+      <h2 id="modal-cambio-etapa-titulo" class="text-base font-bold text-gray-900">Confirmar cambio de etapa</h2>
+      <button id="btn-cambio-etapa-cerrar" type="button" aria-label="Cerrar" class="text-gray-500 hover:text-gray-700">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+      </button>
+    </div>
+    <p id="cambio-etapa-resumen" class="text-xs text-gray-600"></p>
+    <div id="cambio-etapa-aviso-preventa" class="hidden rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+      La oferta vinculada en Pre-venta pasará automáticamente a <b>En proceso</b> con este comentario y se notificará al Preventa responsable.
+    </div>
+    <div>
+      <label for="cambio-etapa-comentario" class="block text-xs font-medium text-gray-700 mb-1">Comentario *</label>
+      <textarea id="cambio-etapa-comentario" rows="3"
+        placeholder="Describe el motivo del cambio o los ajustes solicitados por el cliente..."
+        class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary"></textarea>
+    </div>
+    <div class="flex justify-end gap-2 pt-3 border-t border-gray-100">
+      <button id="btn-cambio-etapa-cancelar" type="button"
+        class="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+        Cancelar
+      </button>
+      <button id="btn-cambio-etapa-confirmar" type="button"
+        class="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 shadow-sm">
+        Confirmar Cambio
+      </button>
+    </div>
   </div>
 </div>
 

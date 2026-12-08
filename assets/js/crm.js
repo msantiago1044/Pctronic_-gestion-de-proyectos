@@ -70,6 +70,7 @@
   let perfiles = [];
   let oportunidadActual = null;
   let interesadosActuales = [];
+  let cambioEtapaPendiente = null;
   let puenteOportunidad = null;
   let puenteExcelData = null;
   let puenteArchivoFile = null;
@@ -807,6 +808,7 @@
   function actualizarEstadoBanners(op) {
     const bannerGanada = document.getElementById("drawer-banner-ganada");
     const bannerEnvioCliente = document.getElementById("drawer-banner-envio-cliente");
+    const bannerCambioCliente = document.getElementById("drawer-banner-cambio-cliente");
     const envioClienteInfo = document.getElementById("drawer-envio-cliente-info");
     const contPerdida = document.getElementById("drawer-contenedor-perdida");
     const btnConvertir = document.getElementById("btn-convertir-proyecto");
@@ -829,6 +831,11 @@
       } else {
         bannerEnvioCliente.classList.add("hidden");
       }
+    }
+
+    // Banner Reversa / Cambio a Pre-venta (solo en En Oferta/Cotización o Enviado al cliente)
+    if (bannerCambioCliente) {
+      bannerCambioCliente.classList.toggle("hidden", !["cotizacion", "negociacion"].includes(op.etapa));
     }
 
     const puedeEnviarAProyecto = ["comercial", "jefe_comercial", "super_usuario", "directivo"].includes(rolNorm);
@@ -1792,72 +1799,214 @@
   // Manejador Drag & Drop para cambiar etapa
   let arrastrandoId = null;
 
-  async function cambiarEtapaOportunidad(id, nuevaEtapa) {
-    const op = oportunidades.find((o) => o.id === id);
-    if (!op || op.etapa === nuevaEtapa) return;
+  async function devolverOfertaPreventaPorCambio(op, comentario, ahoraIso) {
+    if (!op) return;
+    let ofertaId = op._oferta?.id || op.oferta_preventa_id || null;
+    if (!ofertaId) {
+      const { data: buscada } = await window.sb
+        .from("crm_ofertas_preventa")
+        .select("id")
+        .eq("oportunidad_id", op.id)
+        .limit(1)
+        .maybeSingle();
+      ofertaId = buscada?.id || null;
+    }
+    if (!ofertaId) return;
 
-    // Obligar oferta comercial adjunta antes de pasar a Ganado y crear el proyecto
+    const { data: ofertaDb, error: errGet } = await window.sb
+      .from("crm_ofertas_preventa")
+      .select("id, estado, responsable_id, historial_relevos, titulo")
+      .eq("id", ofertaId)
+      .maybeSingle();
+    if (errGet || !ofertaDb) return;
+
+    const preventaId = ofertaDb.responsable_id || op.preventa_responsable_id || null;
+    const historial = Array.isArray(ofertaDb.historial_relevos) ? [...ofertaDb.historial_relevos] : [];
+    historial.push({
+      fecha: ahoraIso,
+      de_estado: ofertaDb.estado || "enviado_comercial",
+      a_estado: "en_proceso",
+      de_responsable_id: usuarioActualId || null,
+      a_responsable_id: preventaId,
+      tipo: "cambio_cliente",
+      autor_nombre: profile?.nombre_completo || "Comercial",
+      nota: comentario,
+      usuario_id: usuarioActualId || null,
+    });
+
+    const { error: errUpd } = await window.sb
+      .from("crm_ofertas_preventa")
+      .update({
+        estado: "en_proceso",
+        historial_relevos: historial,
+        updated_at: ahoraIso,
+      })
+      .eq("id", ofertaId);
+    if (errUpd) throw errUpd;
+
+    if (typeof window.PCT_NOTIFICAR === "function") {
+      await window.PCT_NOTIFICAR({
+        tipo: "cambio_cliente",
+        titulo: `Cambio pedido por cliente: ${op.titulo}`,
+        mensaje: `${profile?.nombre_completo || "Comercial"}: ${comentario}`,
+        url: `ofertas.html?id=${ofertaDb.id}`,
+        usuario_destino: preventaId,
+        rol_destino: preventaId ? [] : ["preventa", "super_usuario"],
+      });
+    }
+  }
+
+  function abrirModalCambioEtapa(op, nuevaEtapa, origen = "kanban", { forzarReversaPreventa = false } = {}) {
+    if (!op || !nuevaEtapa || (!forzarReversaPreventa && op.etapa === nuevaEtapa)) return;
     if (nuevaEtapa === "ganada" && !obtenerProyectoIdOp(op) && !oportunidadTieneOfertaAdjunta(op)) {
+      if (origen === "drawer") {
+        document.getElementById("drawer-etapa").value = op.etapa || "prospecto";
+      }
       mostrarAviso("Debes adjuntar la oferta comercial (Excel) antes de pasar a Ganado y crear el proyecto.", "error");
       abrirModalPuenteProyecto(op);
       return;
     }
 
-    const etapaAnterior = op.etapa;
-    const etapaNombre = ETAPAS[nuevaEtapa]?.label || nuevaEtapa;
+    const esReversaPreventa = forzarReversaPreventa || (op.etapa === "negociacion" && nuevaEtapa === "cotizacion");
+    cambioEtapaPendiente = { id: op.id, etapaAnterior: op.etapa, nuevaEtapa, origen, esReversaPreventa };
+    const deLabel = ETAPAS[op.etapa]?.label || op.etapa;
+    const aLabel = ETAPAS[nuevaEtapa]?.label || nuevaEtapa;
 
-    // Actualización optimista en memoria
-    op.etapa = nuevaEtapa;
-    op.updated_at = new Date().toISOString();
-    if (nuevaEtapa === "ganada") op.probabilidad = 100;
-    else if (nuevaEtapa === "perdida") op.probabilidad = 0;
-    else if (nuevaEtapa === "cotizacion" && op.probabilidad < 50) op.probabilidad = 50;
-    else if (nuevaEtapa === "negociacion" && op.probabilidad < 70) op.probabilidad = 70;
+    const tituloEl = document.getElementById("modal-cambio-etapa-titulo");
+    if (tituloEl) {
+      tituloEl.textContent = esReversaPreventa
+        ? "Reversar cotización a Pre-venta (Cambio de cliente)"
+        : "Comentario de cambio de etapa";
+    }
+    const resumenEl = document.getElementById("cambio-etapa-resumen");
+    if (resumenEl) {
+      resumenEl.innerHTML =
+        forzarReversaPreventa && op.etapa === nuevaEtapa
+          ? `Vas a reversar la cotización de <b>${escapeHtml(op.titulo)}</b> a Pre-venta (<b>En proceso</b>). Escribe el cambio solicitado por el cliente:`
+          : `Vas a mover <b>${escapeHtml(op.titulo)}</b> de <b>${escapeHtml(deLabel)}</b> a <b>${escapeHtml(aLabel)}</b>. Escribe el comentario del cambio:`;
+    }
+    const avisoEl = document.getElementById("cambio-etapa-aviso-preventa");
+    if (avisoEl) avisoEl.classList.toggle("hidden", !esReversaPreventa);
 
-    actualizarKPIs();
-    render();
+    const txtEl = document.getElementById("cambio-etapa-comentario");
+    if (txtEl) txtEl.value = "";
+    document.getElementById("modal-cambio-etapa")?.classList.remove("hidden");
+    setTimeout(() => txtEl?.focus(), 20);
+  }
+
+  function cerrarModalCambioEtapa(revertirSelect = true) {
+    document.getElementById("modal-cambio-etapa")?.classList.add("hidden");
+    if (revertirSelect && cambioEtapaPendiente?.origen === "drawer" && oportunidadActual) {
+      document.getElementById("drawer-etapa").value = oportunidadActual.etapa || "prospecto";
+      actualizarEstadoBanners(oportunidadActual);
+    }
+    cambioEtapaPendiente = null;
+  }
+
+  async function confirmarCambioEtapaConComentario() {
+    if (!cambioEtapaPendiente) return;
+    const txtEl = document.getElementById("cambio-etapa-comentario");
+    const comentario = txtEl?.value.trim() || "";
+    if (!comentario) {
+      mostrarAviso("Debes escribir un comentario para continuar.", "error");
+      txtEl?.focus();
+      return;
+    }
+
+    const { id, etapaAnterior, nuevaEtapa, origen, esReversaPreventa } = cambioEtapaPendiente;
+    const op = oportunidades.find((o) => o.id === id) || oportunidadActual;
+    if (!op) return cerrarModalCambioEtapa(false);
+
+    const btn = document.getElementById("btn-cambio-etapa-confirmar");
+    const textoOrig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Guardando...";
+    }
 
     try {
-      const updateData = {
-        etapa: nuevaEtapa,
-        probabilidad: op.probabilidad,
-        updated_at: op.updated_at,
-      };
+      const ahoraIso = new Date().toISOString();
+      const deLabel = ETAPAS[etapaAnterior]?.label || etapaAnterior;
+      const aLabel = ETAPAS[nuevaEtapa]?.label || nuevaEtapa;
+
+      let nuevaProb = Number(op.probabilidad ?? 20);
+      if (nuevaEtapa === "ganada") nuevaProb = 100;
+      else if (nuevaEtapa === "perdida") nuevaProb = 0;
+      else if (nuevaEtapa === "cotizacion" && nuevaProb < 50) nuevaProb = 50;
+      else if (nuevaEtapa === "negociacion" && nuevaProb < 70) nuevaProb = 70;
 
       const { error: errUpdate } = await window.sb
         .from("crm_oportunidades")
-        .update(updateData)
+        .update({
+          etapa: nuevaEtapa,
+          probabilidad: nuevaProb,
+          updated_at: ahoraIso,
+        })
         .eq("id", id);
-
       if (errUpdate) throw errUpdate;
 
-      // Registrar actividad automática en bitácora
       const { error: errAct } = await window.sb.from("crm_actividades").insert({
         oportunidad_id: id,
-        tipo: "tarea",
-        titulo: `Etapa cambiada a ${etapaNombre}`,
-        descripcion: `Movida desde "${ETAPAS[etapaAnterior]?.label || etapaAnterior}"`,
+        tipo: "nota",
+        titulo: esReversaPreventa
+          ? "Cambio solicitado por cliente (reversado a Pre-venta)"
+          : `Etapa cambiada: ${deLabel} → ${aLabel}`,
+        descripcion: comentario,
         creado_por: usuarioActualId || null,
       });
       if (errAct) throw errAct;
 
-      // Auto-crear oferta en Pre-venta al entrar a visita / cotizacion / negociacion (idempotente)
-      if (ETAPAS_AUTO_PREVENTA.includes(nuevaEtapa)) {
-        const ofertaVinc = await asegurarOfertaPreventa(op, { silencioso: true });
-        if (ofertaVinc) render();
+      if (esReversaPreventa) {
+        await devolverOfertaPreventaPorCambio(op, comentario, ahoraIso);
+      } else if (ETAPAS_AUTO_PREVENTA.includes(nuevaEtapa)) {
+        await asegurarOfertaPreventa({ ...op, etapa: nuevaEtapa, probabilidad: nuevaProb }, { silencioso: true });
       }
 
-      mostrarAviso(`Oportunidad movida a ${etapaNombre}`, "exito");
+      cerrarModalCambioEtapa(false);
+      op.etapa = nuevaEtapa;
+      op.probabilidad = nuevaProb;
+      op.updated_at = ahoraIso;
+
+      if (origen === "drawer" && oportunidadActual?.id === id) {
+        oportunidadActual.etapa = nuevaEtapa;
+        oportunidadActual.probabilidad = nuevaProb;
+        document.getElementById("drawer-etapa").value = nuevaEtapa;
+        document.getElementById("drawer-probabilidad").value = nuevaProb;
+        document.getElementById("drawer-probabilidad-badge").textContent = `${nuevaProb}%`;
+        await cargarActividades(id);
+      }
+
+      await cargarDatos();
+      if (origen === "drawer" && oportunidadActual?.id === id) {
+        const opRefrescada = oportunidades.find((o) => o.id === id) || oportunidadActual;
+        oportunidadActual = opRefrescada;
+        actualizarEstadoBanners(opRefrescada);
+      }
+
+      mostrarAviso(
+        esReversaPreventa
+          ? "Cotización reversada a Pre-venta (En proceso) con el comentario del cambio."
+          : `Oportunidad movida a ${aLabel}`,
+        "exito"
+      );
+
       if (nuevaEtapa === "ganada" && !obtenerProyectoIdOp(op)) {
         abrirModalPuenteProyecto(op);
       }
     } catch (err) {
-      // Revertir en memoria
-      op.etapa = etapaAnterior;
-      actualizarKPIs();
-      render();
-      manejarError(err, "No se pudo actualizar la etapa de la oportunidad");
+      manejarError(err, "No se pudo cambiar la etapa de la oportunidad");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = textoOrig;
+      }
     }
+  }
+
+  async function cambiarEtapaOportunidad(id, nuevaEtapa) {
+    const op = oportunidades.find((o) => o.id === id);
+    if (!op || op.etapa === nuevaEtapa) return;
+    abrirModalCambioEtapa(op, nuevaEtapa, "kanban");
   }
 
   // 14. Eventos de la Interfaz
@@ -1975,7 +2124,15 @@
     document.getElementById("btn-drawer-eliminar")?.addEventListener("click", eliminarOportunidad);
     document.getElementById("btn-convertir-proyecto")?.addEventListener("click", convertirEnProyecto);
     document.getElementById("btn-enviar-preventa")?.addEventListener("click", enviarAOfertasPreventa);
-    document.getElementById("btn-marcar-enviada-cliente")?.addEventListener("click", marcarComoEnviadaAlCliente);
+    document.getElementById("btn-marcar-enviada-cliente")?.addEventListener("click", () => {
+      if (oportunidadActual) abrirModalCambioEtapa(oportunidadActual, "negociacion", "drawer");
+    });
+    document.getElementById("btn-solicitar-cambio-preventa")?.addEventListener("click", () => {
+      if (oportunidadActual) abrirModalCambioEtapa(oportunidadActual, "cotizacion", "drawer", { forzarReversaPreventa: true });
+    });
+    document.getElementById("btn-cambio-etapa-cerrar")?.addEventListener("click", () => cerrarModalCambioEtapa(true));
+    document.getElementById("btn-cambio-etapa-cancelar")?.addEventListener("click", () => cerrarModalCambioEtapa(true));
+    document.getElementById("btn-cambio-etapa-confirmar")?.addEventListener("click", confirmarCambioEtapaConComentario);
 
     // Modal Puente de Cierre Ganado → Nuevo Proyecto
     document.getElementById("btn-puente-cerrar")?.addEventListener("click", cerrarModalPuente);
@@ -2013,48 +2170,17 @@
 
     // Botones rápidos Ganada / Perdida en Drawer
     document.getElementById("btn-drawer-ganada")?.addEventListener("click", () => {
-      if (!oportunidadActual) return;
-      const proyId = obtenerProyectoIdOp(oportunidadActual);
-      if (!proyId && !oportunidadTieneOfertaAdjunta(oportunidadActual)) {
-        mostrarAviso("Debes adjuntar la oferta comercial (Excel) antes de pasar a Ganado y crear el proyecto.", "error");
-        abrirModalPuenteProyecto(oportunidadActual);
-        return;
-      }
-      document.getElementById("drawer-etapa").value = "ganada";
-      document.getElementById("drawer-probabilidad").value = 100;
-      document.getElementById("drawer-probabilidad-badge").textContent = "100%";
-      actualizarEstadoBanners({ ...(oportunidadActual || {}), etapa: "ganada" });
-      if (!proyId) {
-        abrirModalPuenteProyecto(oportunidadActual);
-      }
+      if (oportunidadActual) abrirModalCambioEtapa(oportunidadActual, "ganada", "drawer");
     });
 
     document.getElementById("btn-drawer-perdida")?.addEventListener("click", () => {
-      document.getElementById("drawer-etapa").value = "perdida";
-      document.getElementById("drawer-probabilidad").value = 0;
-      document.getElementById("drawer-probabilidad-badge").textContent = "0%";
-      actualizarEstadoBanners({ ...(oportunidadActual || {}), etapa: "perdida" });
+      if (oportunidadActual) abrirModalCambioEtapa(oportunidadActual, "perdida", "drawer");
     });
 
     document.getElementById("drawer-etapa")?.addEventListener("change", (e) => {
-      const nueva = e.target.value;
-      if (nueva === "ganada" && oportunidadActual) {
-        const proyId = obtenerProyectoIdOp(oportunidadActual);
-        if (!proyId && !oportunidadTieneOfertaAdjunta(oportunidadActual)) {
-          e.target.value = oportunidadActual.etapa || "prospecto";
-          mostrarAviso("Debes adjuntar la oferta comercial (Excel) antes de pasar a Ganado y crear el proyecto.", "error");
-          abrirModalPuenteProyecto(oportunidadActual);
-          return;
-        }
-        document.getElementById("drawer-probabilidad").value = 100;
-        document.getElementById("drawer-probabilidad-badge").textContent = "100%";
-        actualizarEstadoBanners({ ...(oportunidadActual || {}), etapa: nueva });
-        if (!proyId) {
-          abrirModalPuenteProyecto(oportunidadActual);
-        }
-        return;
+      if (oportunidadActual && e.target.value !== oportunidadActual.etapa) {
+        abrirModalCambioEtapa(oportunidadActual, e.target.value, "drawer");
       }
-      actualizarEstadoBanners({ ...(oportunidadActual || {}), etapa: nueva });
     });
 
     document.getElementById("drawer-probabilidad")?.addEventListener("input", (e) => {
