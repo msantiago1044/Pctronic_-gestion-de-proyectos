@@ -54,7 +54,7 @@
   function obtenerComercialSugerido(o) {
     if (!o) return "";
     const linkedOp = obtenerOportunidadDeOferta(o);
-    return o.comercial_destino_id || linkedOp?.responsable_id || linkedOp?.creado_por || o.creado_por || "";
+    return linkedOp?.responsable_id || o.comercial_destino_id || linkedOp?.creado_por || o.creado_por || "";
   }
 
   // Resaltar columnas comerciales si el rol es comercial
@@ -216,7 +216,7 @@
           const hechas = subs.filter((s) => s.hecha).length;
           const excelInfo = obtenerExcelDeOferta(o);
           const proyId = obtenerProyectoIdDeOferta(o);
-          const mostrarEnviarComercial = estadoNorm === "en_proceso" || estadoNorm === "finalizado";
+          const mostrarEnviarComercial = estadoNorm === "finalizado" && Boolean(excelInfo.path);
 
           return `
             <div draggable="true" class="card-oferta group rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm hover:shadow-md hover:border-primary/40 transition-all cursor-grab active:cursor-grabbing" data-id="${o.id}">
@@ -257,10 +257,9 @@
                   <span class="material-symbols-outlined text-[13px]">rate_review</span> Seguimiento
                 </button>
                 ${estadoNorm === "enviado_comercial" ? `
-                <button type="button" data-action="enviar-comercial" data-oferta-id="${o.id}"
-                  class="inline-flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[10px] font-medium text-emerald-700 hover:bg-emerald-50 transition-colors" title="Notificar o reenviar al comercial">
-                  <span class="material-symbols-outlined text-[13px]">send</span> Reenviar
-                </button>` : `
+                <span class="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  <span class="material-symbols-outlined text-[12px]">check_circle</span> Enviado
+                </span>` : `
                 <button type="button" data-action="finalizar" data-oferta-id="${o.id}" ${estadoNorm === "finalizado" ? "disabled" : ""}
                   class="inline-flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[10px] font-medium ${estadoNorm === "finalizado" ? "text-gray-300 cursor-not-allowed" : "text-amber-700 hover:bg-amber-50 hover:text-amber-900"} transition-colors" title="Mover a Finalizado">
                   <span class="material-symbols-outlined text-[13px]">task_alt</span> Finalizar
@@ -439,8 +438,10 @@
   }
 
   function pintarBannerEnvioComercial(o) {
+    const banner = document.getElementById("drawer-banner-enviar-comercial");
     const badgeEl = document.getElementById("drawer-envio-comercial-badge");
     const infoEl = document.getElementById("drawer-envio-comercial-info");
+    const controles = document.getElementById("drawer-envio-comercial-controles");
     const selComercial = document.getElementById("drawer-comercial-destino");
     const btnEnviar = document.getElementById("btn-enviar-comercial");
     if (!selComercial || !btnEnviar) return;
@@ -449,22 +450,28 @@
     selComercial.value = comercialId || "";
 
     const estadoNorm = normalizarEstadoOferta(o?.estado);
-    const yaEnviada = estadoNorm === "enviado_comercial" || Boolean(o?.enviado_comercial_at);
+    const tieneExcel = Boolean(obtenerExcelDeOferta(o).path);
+    const yaEnviada = estadoNorm === "enviado_comercial";
+
     if (yaEnviada) {
+      if (banner) banner.classList.remove("hidden");
       if (badgeEl) badgeEl.classList.remove("hidden");
+      if (controles) controles.classList.add("hidden");
       const destNombre = comercialId ? nombrePerfil(comercialId) : "Comercial";
       const fechaTxt = o?.enviado_comercial_at ? ` el ${formatoFecha(o.enviado_comercial_at)}` : "";
       if (infoEl) {
-        infoEl.textContent = `Enviada a ${destNombre}${fechaTxt}. Puedes notificar nuevamente o cambiar el comercial destino si es necesario.`;
+        infoEl.textContent = `Enviada a ${destNombre}${fechaTxt}. El comercial responsable ya fue notificado y ve el estado actualizado en el CRM.`;
       }
-      btnEnviar.innerHTML = `<span class="material-symbols-outlined text-[15px]" aria-hidden="true">send</span> Reenviar al Comercial`;
-    } else {
+    } else if (estadoNorm === "finalizado" && tieneExcel) {
+      if (banner) banner.classList.remove("hidden");
       if (badgeEl) badgeEl.classList.add("hidden");
+      if (controles) controles.classList.remove("hidden");
       if (infoEl) {
-        infoEl.textContent =
-          "Cuando la cotización esté lista, envíala al comercial responsable para que la presente al cliente desde el CRM.";
+        infoEl.textContent = "Cotización finalizada con Excel cargado. Ya puedes enviarla al comercial responsable.";
       }
       btnEnviar.innerHTML = `<span class="material-symbols-outlined text-[15px]" aria-hidden="true">send</span> Enviar al Comercial`;
+    } else {
+      if (banner) banner.classList.add("hidden");
     }
   }
 
@@ -515,10 +522,14 @@
     }, 200);
   }
 
-  // Envío directo al Comercial (sin bloqueadores artificiales y con fallback seguro si la migración SQL no ha corrido)
+  // Envío directo al Comercial (solo en Finalizado con Excel cargado)
   function abrirModalEnviarComercial(id, origen = "kanban") {
     const o = ofertas.find((x) => x.id === id);
     if (!o) return;
+    if (normalizarEstadoOferta(o.estado) !== "finalizado" || !obtenerExcelDeOferta(o).path) {
+      mostrarAviso("Para enviar al Comercial, la oferta debe estar en Finalizado y tener el Excel de la cotización cargado.", "error");
+      return;
+    }
     envioComercialPendiente = { id, origen };
     const comercialSugerido = obtenerComercialSugerido(o);
     const resumenEl = document.getElementById("envio-comercial-resumen");
@@ -584,15 +595,21 @@
   async function enviarOfertaAlComercial(id, comercialId, nota = "", { desdeDrawer = false } = {}) {
     const o = ofertas.find((x) => x.id === id);
     if (!o) return;
+    const estadoNormActual = normalizarEstadoOferta(o.estado);
+    if (estadoNormActual !== "finalizado" || !obtenerExcelDeOferta(o).path) {
+      mostrarAviso("Para enviar al Comercial, la oferta debe estar en Finalizado y tener el Excel de la cotización cargado.", "error");
+      return;
+    }
     const destinoId = comercialId || obtenerComercialSugerido(o) || null;
+    const mismoPreventaId = o.responsable_id || usuarioActualId || null;
     const ahoraIso = new Date().toISOString();
     const historial = Array.isArray(o.historial_relevos) ? [...o.historial_relevos] : [];
     historial.push({
       fecha: ahoraIso,
-      de_estado: normalizarEstadoOferta(o.estado),
+      de_estado: estadoNormActual,
       a_estado: "enviado_comercial",
-      de_responsable_id: o.responsable_id || null,
-      a_responsable_id: destinoId || o.responsable_id || null,
+      de_responsable_id: mismoPreventaId,
+      a_responsable_id: mismoPreventaId,
       nota: nota || "Oferta enviada al Comercial",
       usuario_id: usuarioActualId || null,
     });
@@ -602,7 +619,7 @@
         estado: "enviado_comercial",
         comercialDestinoId: destinoId,
         enviadoComercialAt: ahoraIso,
-        responsableId: destinoId || o.responsable_id || null,
+        responsableId: mismoPreventaId,
         historial,
         ahoraIso,
       });
@@ -612,19 +629,18 @@
       const opId = o.oportunidad_id || linkedOp?.id || null;
       if (opId) {
         const etapasAnteriores = ["por_revisar", "prospecto", "visita", "cotizacion"];
+        const patchOp = {
+          oferta_preventa_id: id,
+          updated_at: ahoraIso,
+        };
         if (!linkedOp?.etapa || etapasAnteriores.includes(linkedOp.etapa)) {
-          try {
-            await window.sb
-              .from("crm_oportunidades")
-              .update({
-                etapa: "cotizacion",
-                probabilidad: Math.max(Number(linkedOp?.probabilidad || 0), 50),
-                updated_at: ahoraIso,
-              })
-              .eq("id", opId);
-          } catch (errCrm) {
-            console.warn("No se pudo actualizar etapa CRM al enviar oferta:", errCrm);
-          }
+          patchOp.etapa = "cotizacion";
+          patchOp.probabilidad = Math.max(Number(linkedOp?.probabilidad || 0), 50);
+        }
+        try {
+          await window.sb.from("crm_oportunidades").update(patchOp).eq("id", opId);
+        } catch (errCrm) {
+          console.warn("No se pudo actualizar etapa CRM al enviar oferta:", errCrm);
         }
         try {
           await window.sb.from("crm_actividades").insert({
@@ -668,8 +684,8 @@
     }
   }
 
-  // Relevo al cambiar etapa
-  function abrirModalRelevo(id, nuevoEstado, origen = "kanban") {
+  // Cambio directo de etapa conservando el mismo responsable de Pre-venta (sin modal de relevo)
+  async function abrirModalRelevo(id, nuevoEstado, origen = "kanban") {
     const o = ofertas.find((x) => x.id === id);
     if (!o) return;
     const estadoActualNorm = normalizarEstadoOferta(o.estado);
@@ -677,18 +693,52 @@
     if (estadoActualNorm === nuevoNorm) return;
 
     if (nuevoNorm === "enviado_comercial") {
-      abrirModalEnviarComercial(id, origen);
+      if (estadoActualNorm !== "finalizado" || !obtenerExcelDeOferta(o).path) {
+        mostrarAviso(
+          "Para enviar al Comercial, primero pasa la oferta a Finalizado y carga el Excel de la cotización.",
+          "error"
+        );
+        if (origen === "drawer" && ofertaActual) {
+          document.getElementById("drawer-estado").value = estadoActualNorm;
+        }
+        return;
+      }
+      await enviarOfertaAlComercial(id, obtenerComercialSugerido(o), "", { desdeDrawer: origen === "drawer" });
       return;
     }
 
-    relevoPendiente = { id, nuevoEstado: nuevoNorm, origen };
+    const mismoResp = o.responsable_id || usuarioActualId || null;
+    const ahoraIso = new Date().toISOString();
+    const historial = Array.isArray(o.historial_relevos) ? [...o.historial_relevos] : [];
+    historial.push({
+      fecha: ahoraIso,
+      de_estado: estadoActualNorm,
+      a_estado: nuevoNorm,
+      de_responsable_id: mismoResp,
+      a_responsable_id: mismoResp,
+      nota: null,
+      usuario_id: usuarioActualId || null,
+    });
 
-    const deLabel = ESTADOS[estadoActualNorm]?.label || estadoActualNorm;
-    const aLabel = ESTADOS[nuevoNorm]?.label || nuevoNorm;
-    document.getElementById("relevo-resumen").innerHTML = `Vas a mover <b>${escapeHtml(o.titulo)}</b> de <b>${escapeHtml(deLabel)}</b> a <b>${escapeHtml(aLabel)}</b>. Confirma o asigna el nuevo responsable para registrar el relevo.`;
-    document.getElementById("relevo-responsable").value = o.responsable_id || "";
-    document.getElementById("relevo-nota").value = "";
-    document.getElementById("modal-relevo").classList.remove("hidden");
+    try {
+      await actualizarEstadoOfertaConFallback(id, {
+        estado: nuevoNorm,
+        responsableId: mismoResp,
+        historial,
+        ahoraIso,
+      });
+
+      mostrarAviso(`Oferta movida a ${ESTADOS[nuevoNorm]?.label || nuevoNorm}`, "exito");
+      await cargarDatos();
+      if (origen === "drawer" && ofertaActual?.id === id) {
+        abrirDrawer(id);
+      }
+    } catch (err) {
+      if (origen === "drawer" && ofertaActual) {
+        document.getElementById("drawer-estado").value = estadoActualNorm;
+      }
+      manejarError(err, "No se pudo actualizar el estado de la oferta");
+    }
   }
 
   function cerrarModalRelevo(revertirSelect = true) {
@@ -852,6 +902,7 @@
       }
 
       pintarBloqueExcelOferta(ofertaActual);
+      pintarBannerEnvioComercial(ofertaActual);
       if (prevEl && itemsCount > 0) {
         prevEl.textContent = `Detectados ${itemsCount} ítem(s) · Venta CD: ${formatoMoneda(ventaTotal)}${trmDetectada ? ` · TRM ${trmDetectada}` : ""}`;
       }
@@ -1370,7 +1421,10 @@
       if (action === "duplicar") duplicarOferta(ofertaId);
       else if (action === "seguimiento") registrarSeguimiento(ofertaId);
       else if (action === "finalizar") abrirModalRelevo(ofertaId, "finalizado", "kanban");
-      else if (action === "enviar-comercial") abrirModalEnviarComercial(ofertaId, "kanban");
+      else if (action === "enviar-comercial") {
+        const of = ofertas.find((x) => x.id === ofertaId);
+        if (of) enviarOfertaAlComercial(ofertaId, obtenerComercialSugerido(of), "", { desdeDrawer: false });
+      }
       else if (action === "descargar-excel") {
         const of = ofertas.find((x) => x.id === ofertaId);
         if (of) descargarExcelOferta(of);
