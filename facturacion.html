@@ -42,77 +42,186 @@
   <div id="app-topbar"></div>
 
   <main class="p-6 space-y-4">
-    <p class="text-sm text-gray-500">
-      Vista global de todas las facturas de todos los proyectos. Los cortes marcados como Facturado o Pagado en cada proyecto (pestaña "Cortes cliente") se sincronizan aquí automáticamente.
-    </p>
-
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      <div class="rounded-xl border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium text-gray-500">Total Facturado</p>
-        <p class="text-lg font-bold" id="kpi-total">$ 0</p>
-      </div>
-      <div class="rounded-xl border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium text-gray-500">Total Pagado</p>
-        <p class="text-lg font-bold text-green-600" id="kpi-pagado">$ 0</p>
-      </div>
-      <div class="rounded-xl border border-amber-200 bg-amber-50 p-4">
-        <p class="text-xs font-medium text-amber-700">Pendiente por Cobrar</p>
-        <p class="text-lg font-bold text-amber-700" id="kpi-pendiente">$ 0</p>
-      </div>
-    </div>
-
-    <div class="flex flex-wrap items-center gap-3">
-      <input id="filtro-busqueda" type="search" placeholder="Buscar por proyecto o N° factura..." aria-label="Buscar por proyecto o número de factura"
-        class="w-full sm:w-72 rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary" />
-      <select id="filtro-estado" aria-label="Filtrar por estado" class="rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary">
-        <option value="">Estado: Todos</option>
-        <option value="pendiente">Pendiente</option>
-        <option value="pagada">Pagada</option>
-        <option value="vencida">Vencida</option>
-        <option value="anulada">Anulada</option>
-      </select>
-      <select id="filtro-empresa" aria-label="Filtrar por empresa" class="rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary">
-        <option value="">Empresa: Todas</option>
-      </select>
-      <input id="filtro-mes" type="month" aria-label="Filtrar por mes de emisión" class="rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary" title="Filtrar por mes de emisión" />
-      <button id="btn-limpiar-filtros" type="button" class="hidden rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50">
-        Limpiar filtros
-      </button>
-      <div class="ml-auto flex gap-2">
-        <button id="btn-exportar-excel" class="flex items-center gap-1 rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
-          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span> Excel
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="text-sm text-gray-500">
+        Vista global de facturación de proyectos y conciliación en tiempo real con Siigo Nube.
+      </p>
+      <div class="inline-flex rounded-lg border border-gray-200 bg-white p-1 shadow-sm">
+        <button id="btn-tab-plataforma" type="button"
+          class="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white transition-colors">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">receipt_long</span> Facturación Plataforma
         </button>
-        <button id="btn-exportar-pdf" class="flex items-center gap-1 rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
-          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">picture_as_pdf</span> PDF
+        <button id="btn-tab-siigo" type="button"
+          class="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold text-gray-600 hover:text-gray-900 transition-colors">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">sync_alt</span> Siigo en Tiempo Real · Comparativo
         </button>
       </div>
     </div>
 
-    <div id="fact-resumen-filtro" class="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-blue-100 bg-blue-50/50 px-4 py-2.5 text-xs text-gray-700">
-      <span>Facturas encontradas: <strong id="strip-count" class="text-gray-900">0</strong></span>
-      <span>Total filtrado: <strong id="strip-total" class="tabular-nums text-gray-900">$ 0</strong></span>
-      <span>Pagado: <strong id="strip-pagado" class="tabular-nums text-green-700">$ 0</strong></span>
-      <span>Pendiente: <strong id="strip-pendiente" class="tabular-nums text-amber-700">$ 0</strong></span>
-    </div>
+    <section id="vista-plataforma" class="space-y-4">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="rounded-xl border border-gray-200 bg-white p-4">
+          <p class="text-xs font-medium text-gray-500">Total Facturado</p>
+          <p class="text-lg font-bold" id="kpi-total">$ 0</p>
+        </div>
+        <div class="rounded-xl border border-gray-200 bg-white p-4">
+          <p class="text-xs font-medium text-gray-500">Total Pagado</p>
+          <p class="text-lg font-bold text-green-600" id="kpi-pagado">$ 0</p>
+        </div>
+        <div class="rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <p class="text-xs font-medium text-amber-700">Pendiente por Cobrar</p>
+          <p class="text-lg font-bold text-amber-700" id="kpi-pendiente">$ 0</p>
+        </div>
+      </div>
 
-    <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-      <table class="w-full text-left text-sm">
-        <thead class="bg-gray-50 text-xs uppercase text-gray-500">
-          <tr>
-            <th class="px-4 py-3">Empresa</th>
-            <th class="px-4 py-3">Proyecto</th>
-            <th class="px-4 py-3">N° Factura</th>
-            <th class="px-4 py-3">Emisión</th>
-            <th class="px-4 py-3">Vencimiento</th>
-            <th class="px-4 py-3">Valor</th>
-            <th class="px-4 py-3">Estado</th>
-          </tr>
-        </thead>
-        <tbody id="tabla-facturas">
-          <tr aria-live="polite"><td class="px-4 py-6 text-gray-500" colspan="7">Cargando…</td></tr>
-        </tbody>
-      </table>
-    </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <input id="filtro-busqueda" type="search" placeholder="Buscar por proyecto o N° factura..." aria-label="Buscar por proyecto o número de factura"
+          class="w-full sm:w-72 rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary" />
+        <select id="filtro-estado" aria-label="Filtrar por estado" class="rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary">
+          <option value="">Estado: Todos</option>
+          <option value="pendiente">Pendiente</option>
+          <option value="pagada">Pagada</option>
+          <option value="vencida">Vencida</option>
+          <option value="anulada">Anulada</option>
+        </select>
+        <select id="filtro-empresa" aria-label="Filtrar por empresa" class="rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary">
+          <option value="">Empresa: Todas</option>
+        </select>
+        <input id="filtro-mes" type="month" aria-label="Filtrar por mes de emisión" class="rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary" title="Filtrar por mes de emisión" />
+        <button id="btn-limpiar-filtros" type="button" class="hidden rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50">
+          Limpiar filtros
+        </button>
+        <div class="ml-auto flex gap-2">
+          <button id="btn-exportar-excel" class="flex items-center gap-1 rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span> Excel
+          </button>
+          <button id="btn-exportar-pdf" class="flex items-center gap-1 rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">picture_as_pdf</span> PDF
+          </button>
+        </div>
+      </div>
+
+      <div id="fact-resumen-filtro" class="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-blue-100 bg-blue-50/50 px-4 py-2.5 text-xs text-gray-700">
+        <span>Facturas encontradas: <strong id="strip-count" class="text-gray-900">0</strong></span>
+        <span>Total filtrado: <strong id="strip-total" class="tabular-nums text-gray-900">$ 0</strong></span>
+        <span>Pagado: <strong id="strip-pagado" class="tabular-nums text-green-700">$ 0</strong></span>
+        <span>Pendiente: <strong id="strip-pendiente" class="tabular-nums text-amber-700">$ 0</strong></span>
+      </div>
+
+      <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+            <tr>
+              <th class="px-4 py-3">Empresa</th>
+              <th class="px-4 py-3">Proyecto</th>
+              <th class="px-4 py-3">N° Factura</th>
+              <th class="px-4 py-3">Emisión</th>
+              <th class="px-4 py-3">Vencimiento</th>
+              <th class="px-4 py-3">Valor</th>
+              <th class="px-4 py-3">Estado</th>
+            </tr>
+          </thead>
+          <tbody id="tabla-facturas">
+            <tr aria-live="polite"><td class="px-4 py-6 text-gray-500" colspan="7">Cargando…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="vista-siigo" class="hidden space-y-4">
+      <div class="flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-4">
+        <div>
+          <label for="siigo-desde" class="mb-1 block text-xs font-semibold text-gray-600">Desde</label>
+          <input id="siigo-desde" type="date" class="rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary" />
+        </div>
+        <div>
+          <label for="siigo-hasta" class="mb-1 block text-xs font-semibold text-gray-600">Hasta</label>
+          <input id="siigo-hasta" type="date" class="rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary" />
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-siigo-rango="mes" class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100">Este mes</button>
+          <button type="button" data-siigo-rango="90d" class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100">Últimos 90 días</button>
+          <button type="button" data-siigo-rango="anio" class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100">Este año</button>
+        </div>
+        <div class="ml-auto flex flex-wrap items-center gap-2">
+          <span id="siigo-ultima-sync" class="text-xs text-gray-500">Sin consultar aún</span>
+          <button id="btn-siigo-sync" type="button"
+            class="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 shadow-sm disabled:opacity-60">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">sync</span> Consultar Siigo en tiempo real
+          </button>
+          <button id="btn-siigo-exportar" type="button"
+            class="flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span> Exportar Comparativo Excel
+          </button>
+        </div>
+      </div>
+
+      <div id="siigo-config-banner" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 space-y-1.5">
+        <p class="font-bold flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-[18px] text-amber-600" aria-hidden="true">vpn_key</span>
+          Falta configurar las credenciales de Siigo API en Vercel
+        </p>
+        <p id="siigo-config-mensaje">
+          Agrega las variables <code>SIIGO_USERNAME</code>, <code>SIIGO_ACCESS_KEY</code> y <code>SIIGO_PARTNER_ID=GestionPctronic</code> en <b>Vercel → Project Settings → Environment Variables</b> y haz Redeploy.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="rounded-xl border border-gray-200 bg-white p-4 space-y-1">
+          <p class="text-xs font-medium text-gray-500">Facturado: Siigo vs. Plataforma</p>
+          <p id="siigo-kpi-facturado" class="text-lg font-bold text-gray-900">$ 0</p>
+          <p class="text-[11px] text-gray-500">Plataforma: <strong id="siigo-kpi-plat-facturado" class="text-gray-800">$ 0</strong></p>
+          <p class="text-[11px] text-gray-500">Diferencia: <strong id="siigo-kpi-diff" class="text-gray-800">$ 0</strong></p>
+        </div>
+        <div class="rounded-xl border border-gray-200 bg-white p-4 space-y-1">
+          <p class="text-xs font-medium text-gray-500">Recaudado / Pagado</p>
+          <p id="siigo-kpi-recaudado" class="text-lg font-bold text-green-600">$ 0</p>
+          <p class="text-[11px] text-gray-500">En Plataforma: <strong id="siigo-kpi-plat-pagado" class="text-gray-800">$ 0</strong></p>
+        </div>
+        <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-1">
+          <p class="text-xs font-medium text-amber-800">Cartera Pendiente</p>
+          <p id="siigo-kpi-cartera" class="text-lg font-bold text-amber-700">$ 0</p>
+          <p class="text-[11px] text-amber-800">En Plataforma: <strong id="siigo-kpi-plat-pendiente">$ 0</strong></p>
+        </div>
+        <div class="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-1">
+          <p class="text-xs font-medium text-blue-900">Conciliación de Documentos</p>
+          <p class="text-sm font-bold text-emerald-700"><span id="siigo-kpi-conciliadas">0</span> conciliadas</p>
+          <p class="text-[11px] text-gray-700">Solo Siigo: <strong id="siigo-kpi-solo-siigo">0</strong> · Solo Plataforma: <strong id="siigo-kpi-solo-plat">0</strong></p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <input id="siigo-busqueda" type="search" placeholder="Buscar por N° factura, cliente, NIT o proyecto..." aria-label="Buscar en comparativo Siigo"
+          class="w-full sm:w-80 rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary" />
+        <select id="siigo-filtro-estado" aria-label="Filtrar por conciliación" class="rounded-lg border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary">
+          <option value="">Conciliación: Todas</option>
+          <option value="conciliada">Conciliadas</option>
+          <option value="diferencia">Con diferencia</option>
+          <option value="solo_siigo">Solo en Siigo</option>
+          <option value="solo_plataforma">Solo en Plataforma</option>
+        </select>
+      </div>
+
+      <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+            <tr>
+              <th class="px-4 py-3">N° Factura</th>
+              <th class="px-4 py-3">Fecha</th>
+              <th class="px-4 py-3">Cliente / Proyecto</th>
+              <th class="px-4 py-3 text-right">Valor Plataforma</th>
+              <th class="px-4 py-3 text-right">Valor Siigo</th>
+              <th class="px-4 py-3 text-right">Saldo Siigo</th>
+              <th class="px-4 py-3 text-right">Diferencia</th>
+              <th class="px-4 py-3">Estado</th>
+            </tr>
+          </thead>
+          <tbody id="tabla-siigo-comparativo">
+            <tr><td class="px-4 py-8 text-center text-gray-400" colspan="8">Haz clic en «Consultar Siigo en tiempo real» para cargar el comparativo.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </main>
 </div>
 
