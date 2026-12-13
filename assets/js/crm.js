@@ -10,16 +10,30 @@
   const usuarioActualId = session?.user?.id;
   const rolNorm = typeof normalizarRol === "function" ? normalizarRol(profile?.rol) : (profile?.rol || "proyectos");
   const verTodoCRM = window.PCT_ROL_INFO?.puedeVerTodoCRM ?? (rolNorm !== "comercial");
+  const puedeEditarCRM = window.PCT_ROL_INFO?.puedeEditarCRM !== false;
+  const puedeVerPreventa = Boolean(window.PCT_ROL_INFO?.puedeVerPreventa);
   const esComercialSolo = rolNorm === "comercial";
   const esAdminCrm = Boolean(
     window.PCT_ROL_INFO?.esSuperUsuario ||
       window.PCT_ROL_INFO?.esAdmin ||
       rolNorm === "super_usuario" ||
+      rolNorm === "director_comercial" ||
       rolNorm === "jefe_comercial"
   );
 
   if (!verTodoCRM) {
     document.getElementById("filtro-responsable")?.classList.add("hidden");
+  }
+  if (!puedeEditarCRM) {
+    document.getElementById("btn-nueva-oportunidad")?.classList.add("hidden");
+    document.querySelectorAll(".btn-col-add").forEach((b) => b.classList.add("hidden"));
+    const mainEl = document.querySelector("main");
+    if (mainEl) {
+      const avisoRo = document.createElement("div");
+      avisoRo.className = "rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-medium text-blue-800";
+      avisoRo.textContent = "Modo solo lectura (Directivo): puedes consultar todo el pipeline y el detalle de cada oportunidad sin modificarla.";
+      mainEl.insertBefore(avisoRo, mainEl.firstChild);
+    }
   }
 
   // 1. Constantes y Configuración de Etapas y Servicios
@@ -42,6 +56,7 @@
     finalizado: { label: "Pre-venta: Finalizado", badge: "bg-amber-100 text-amber-800 border-amber-200" },
     enviado_comercial: { label: "Pre-venta: Enviado al Comercial", badge: "bg-emerald-100 text-emerald-700 border-emerald-200" },
     enviado_cliente: { label: "Pre-venta: Enviado al Comercial", badge: "bg-emerald-100 text-emerald-700 border-emerald-200" },
+    ganada: { label: "Pre-venta: Ganada", badge: "bg-emerald-100 text-emerald-800 border-emerald-200" },
   };
 
   const SERVICIOS = {
@@ -87,7 +102,8 @@
     const of = op?._oferta;
     if (!of) return false;
     if (of.archivo_cotizacion_path) return true;
-    if (Array.isArray(of.adjuntos) && of.adjuntos.length > 0) return true;
+    if (typeof obtenerPdfDeOferta === "function" && obtenerPdfDeOferta(of).path) return true;
+    if (Array.isArray(of.adjuntos) && of.adjuntos.some((a) => a && a.storage_path)) return true;
     return false;
   }
 
@@ -95,11 +111,11 @@
   async function cargarOfertasSeguras() {
     const resExt = await window.sb
       .from("crm_ofertas_preventa")
-      .select("id, oportunidad_id, estado, titulo, empresa_id, archivo_cotizacion_path, archivo_cotizacion_nombre, trm_oferta, adjuntos, proyecto_id, comercial_destino_id, enviado_comercial_at");
+      .select("id, oportunidad_id, estado, titulo, empresa_id, responsable_id, archivo_cotizacion_path, archivo_cotizacion_nombre, trm_oferta, adjuntos, proyecto_id, comercial_destino_id, enviado_comercial_at");
     if (!resExt.error) return resExt;
     const resMid = await window.sb
       .from("crm_ofertas_preventa")
-      .select("id, oportunidad_id, estado, titulo, empresa_id, archivo_cotizacion_path, archivo_cotizacion_nombre, trm_oferta, adjuntos");
+      .select("id, oportunidad_id, estado, titulo, empresa_id, responsable_id, archivo_cotizacion_path, archivo_cotizacion_nombre, trm_oferta, adjuntos");
     if (!resMid.error) return resMid;
     return window.sb.from("crm_ofertas_preventa").select("id, oportunidad_id, estado, titulo, empresa_id, adjuntos");
   }
@@ -136,7 +152,7 @@
       const todasOps = (resOps.data || []).map((op) => {
         const oferta = (op.oferta_preventa_id && ofertasPorId.get(op.oferta_preventa_id)) || ofertasPorOpId.get(op.id) || null;
         const valsOf = oferta && typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(oferta) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
-        const esEnviadaOf = oferta && ["enviado_comercial", "enviado_cliente"].includes(oferta.estado);
+        const esEnviadaOf = oferta && ["enviado_comercial", "enviado_cliente", "ganada"].includes(oferta.estado);
         const valorSincronizado =
           esEnviadaOf && (valsOf.antesImpuestos > 0 || valsOf.conImpuestos > 0)
             ? valsOf.antesImpuestos || valsOf.conImpuestos
@@ -339,7 +355,7 @@
           const urlWa = obtenerUrlWhatsApp(tel, op.titulo);
 
           return `
-          <div draggable="true" class="card-oportunidad group relative rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm hover:shadow-md hover:border-primary/40 transition-all cursor-grab active:cursor-grabbing" data-id="${op.id}">
+          <div draggable="${puedeEditarCRM ? "true" : "false"}" class="card-oportunidad group relative rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm hover:shadow-md hover:border-primary/40 transition-all ${puedeEditarCRM ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"}" data-id="${op.id}">
             <div class="flex items-center justify-between gap-1 mb-2">
               <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold ${srv.badge}">
                 ${srv.label}
@@ -373,6 +389,10 @@
                   <svg class="h-4 w-4 fill-current" viewBox="0 0 24 24"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2m.01 1.67c2.2 0 4.26.86 5.82 2.42a8.225 8.225 0 0 1 2.41 5.83c0 4.54-3.7 8.24-8.24 8.24-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.196 8.196 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24m4.52 11.64c-.25-.13-1.47-.72-1.7-.81-.23-.08-.39-.12-.56.13-.17.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.13-1.06-.39-2.03-1.25-.75-.67-1.26-1.5-1.41-1.75-.15-.25-.02-.39.11-.51.11-.11.25-.29.37-.43.12-.15.17-.25.25-.42.08-.17.04-.31-.02-.44-.06-.12-.56-1.34-.76-1.84-.2-.49-.4-.42-.56-.43h-.47c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.1 0 1.23.9 2.43 1.02 2.6.13.16 1.77 2.7 4.29 3.79.6.26 1.07.41 1.44.53.6.19 1.15.17 1.58.1.48-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.15-1.18-.06-.12-.22-.19-.47-.32"/></svg>
                 </a>` : ""}
             </div>
+            ${(op.etapa === "perdida" || op.etapa === "descartada") && op.motivo_perdida ? `
+            <div class="mt-2 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] text-rose-800 line-clamp-2" title="${escapeHtml(op.motivo_perdida)}">
+              <strong>Motivo:</strong> ${escapeHtml(op.motivo_perdida)}
+            </div>` : ""}
 
             <div class="mt-3 flex items-baseline justify-between border-t border-gray-100 pt-2 gap-2">
               ${(() => {
@@ -426,9 +446,9 @@
             </div>
             <div class="flex items-center gap-4">
               <span class="text-xs font-bold text-gray-700">${formatoMoneda(subtotal)}</span>
-              <button type="button" data-add-etapa="${etapaKey}" class="btn-col-add text-xs font-semibold text-primary hover:underline flex items-center gap-1">
+              ${puedeEditarCRM ? `<button type="button" data-add-etapa="${etapaKey}" class="btn-col-add text-xs font-semibold text-primary hover:underline flex items-center gap-1">
                 <span class="material-symbols-outlined text-[14px]">add</span> Añadir
-              </button>
+              </button>` : ""}
             </div>
           </div>
 
@@ -477,6 +497,7 @@
                                   ⚠️ Inactiva ${diasSinCambio}d
                                 </span>` : ""}
                             </div>
+                            ${(op.etapa === "perdida" || op.etapa === "descartada") && op.motivo_perdida ? `<p class="mt-0.5 text-[10px] font-normal text-rose-700">Motivo: ${escapeHtml(op.motivo_perdida)}</p>` : ""}
                           </td>
                           <td class="px-4 py-3 text-gray-600">
                             <div class="flex items-center gap-2">
@@ -750,6 +771,19 @@
     // Cargar historial de actividades
     await cargarActividades(op.id);
 
+    const drawerPanel = document.getElementById("drawer-panel");
+    if (drawerPanel) {
+      drawerPanel.querySelectorAll("input, select, textarea").forEach((el) => {
+        if (!puedeEditarCRM) el.disabled = true;
+        else if (el.id === "drawer-responsable") el.disabled = !verTodoCRM;
+        else if (el.id === "drawer-valor-con-impuestos") el.disabled = true;
+        else el.disabled = false;
+      });
+    }
+    ["btn-drawer-ganada", "btn-drawer-perdida", "btn-drawer-descartada", "btn-drawer-guardar", "btn-agregar-actividad"].forEach((idBtn) => {
+      document.getElementById(idBtn)?.classList.toggle("hidden", !puedeEditarCRM);
+    });
+
     // Mostrar Drawer con animación
     const drawer = document.getElementById("drawer-panel");
     const backdrop = document.getElementById("drawer-backdrop");
@@ -815,12 +849,28 @@
     const linkVerProyecto = document.getElementById("link-ver-proyecto");
     const infoProyecto = document.getElementById("drawer-proyecto-info");
     const btnEliminar = document.getElementById("btn-drawer-eliminar");
+    const badgeCierre = document.getElementById("drawer-estado-cierre-badge");
     const oferta = op._oferta || (oportunidadActual && oportunidadActual._oferta);
     const proyId = obtenerProyectoIdOp({ ...op, _oferta: oferta });
 
+    if (badgeCierre) {
+      if (op.etapa === "ganada") {
+        badgeCierre.textContent = "Cerrado Ganado";
+        badgeCierre.className = "rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800";
+      } else if (op.etapa === "perdida") {
+        badgeCierre.textContent = "Cerrado Perdido";
+        badgeCierre.className = "rounded-full border border-rose-300 bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-800";
+      } else if (op.etapa === "descartada") {
+        badgeCierre.textContent = "Descartado";
+        badgeCierre.className = "rounded-full border border-zinc-300 bg-zinc-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-zinc-700";
+      } else {
+        badgeCierre.className = "hidden";
+      }
+    }
+
     // Banner Envío al Cliente (etapa cotizacion)
     if (bannerEnvioCliente) {
-      if (op.etapa === "cotizacion") {
+      if (op.etapa === "cotizacion" && puedeEditarCRM) {
         bannerEnvioCliente.classList.remove("hidden");
         if (envioClienteInfo) {
           const ofertaLista = oferta && ["enviado_comercial", "finalizado", "enviado_cliente"].includes(oferta.estado);
@@ -835,10 +885,10 @@
 
     // Banner Reversa / Cambio a Pre-venta (solo en En Oferta/Cotización o Enviado al cliente)
     if (bannerCambioCliente) {
-      bannerCambioCliente.classList.toggle("hidden", !["cotizacion", "negociacion"].includes(op.etapa));
+      bannerCambioCliente.classList.toggle("hidden", !puedeEditarCRM || !["cotizacion", "negociacion"].includes(op.etapa));
     }
 
-    const puedeEnviarAProyecto = ["comercial", "jefe_comercial", "super_usuario", "directivo"].includes(rolNorm);
+    const puedeEnviarAProyecto = ["comercial", "jefe_comercial", "director_comercial", "super_usuario"].includes(rolNorm);
 
     if (proyId) {
       bannerGanada.classList.remove("hidden");
@@ -871,13 +921,15 @@
       contPerdida.classList.add("hidden");
     }
 
-    // Permiso de eliminación manual (Super Usuario o Jefe Comercial siempre; dueño solo en etapa perdida)
+    // Permiso de eliminación manual (Super Usuario o Jefe/Director Comercial)
     if (btnEliminar) {
       const esDueno = op.responsable_id === usuarioActualId || op.creado_por === usuarioActualId;
-      const puedeEliminar = esAdminCrm || (op.etapa === "perdida" && esDueno);
+      const puedeEliminar = puedeEditarCRM && (esAdminCrm || (op.etapa === "perdida" && esDueno));
       btnEliminar.classList.toggle("hidden", !puedeEliminar);
       btnEliminar.textContent = op.etapa === "perdida" ? "Eliminar oportunidad perdida" : "Eliminar Oportunidad";
     }
+
+    renderArchivosCrmDrawer(op);
 
     // Valores de oferta (estimado vs antes/con impuestos cuando Pre-venta cargó archivo o envió)
     const valorLabelEl = document.getElementById("drawer-valor-label");
@@ -931,12 +983,12 @@
           btnVerPdf.classList.toggle("inline-flex", Boolean(pdfInfo.path));
         }
         linkVerOferta.href = `ofertas.html?id=${encodeURIComponent(oferta.id)}`;
-        linkVerOferta.classList.remove("hidden");
-        linkVerOferta.classList.add("inline-flex");
+        linkVerOferta.classList.toggle("hidden", !puedeVerPreventa);
+        linkVerOferta.classList.toggle("inline-flex", puedeVerPreventa);
       } else {
         ofertaBadge.classList.add("hidden");
         ofertaInfo.textContent = "Esta oportunidad se sincroniza automáticamente con Pre-venta al avanzar a Visita o Cotización.";
-        btnEnviarPreventa.classList.remove("hidden");
+        btnEnviarPreventa.classList.toggle("hidden", !puedeEditarCRM);
         const btnVerPdf = document.getElementById("btn-crm-ver-pdf");
         if (btnVerPdf) {
           btnVerPdf.classList.add("hidden");
@@ -945,6 +997,190 @@
         linkVerOferta.classList.add("hidden");
         linkVerOferta.classList.remove("inline-flex");
       }
+    }
+  }
+
+  function renderArchivosCrmDrawer(op) {
+    const oferta = op?._oferta || null;
+    const adj = Array.isArray(oferta?.adjuntos) ? oferta.adjuntos : [];
+    const docsCierreWrap = document.getElementById("crm-docs-cierre-wrap");
+    const docsCierreLista = document.getElementById("crm-docs-cierre-lista");
+    const adjLista = document.getElementById("crm-adjuntos-lista");
+    const proyId = obtenerProyectoIdOp(op);
+
+    if (docsCierreWrap && docsCierreLista) {
+      const mostrarCierre = op?.etapa === "ganada" || Boolean(proyId);
+      docsCierreWrap.classList.toggle("hidden", !mostrarCierre);
+      if (mostrarCierre) {
+        const docsCierre = adj
+          .map((a, i) => ({ a, i }))
+          .filter(({ a }) => a && a.tipo === "doc_cierre" && a.storage_path);
+        docsCierreLista.innerHTML = docsCierre.length
+          ? docsCierre
+              .map(
+                ({ a, i }) => `
+              <div class="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs">
+                <button type="button" data-crm-file-dl="${i}" class="flex items-center gap-1.5 font-medium text-emerald-900 hover:underline truncate text-left">
+                  <span class="material-symbols-outlined text-[15px] text-emerald-600">description</span>
+                  <span class="truncate">${escapeHtml(a.nombre || "Documento")}</span>
+                  ${a.subido_por_nombre ? `<span class="text-[10px] text-gray-400">· ${escapeHtml(a.subido_por_nombre)}</span>` : ""}
+                </button>
+                ${puedeEditarCRM ? `<button type="button" data-crm-file-del="${i}" class="text-gray-400 hover:text-red-600" title="Eliminar archivo"><span class="material-symbols-outlined text-[16px]">delete</span></button>` : ""}
+              </div>`
+              )
+              .join("")
+          : `<p class="text-[11px] text-emerald-800/70">Sin documentos de cierre cargados todavía.</p>`;
+      }
+    }
+
+    if (adjLista) {
+      const adjComp = adj
+        .map((a, i) => ({ a, i }))
+        .filter(({ a }) => a && a.tipo === "adjunto_archivo" && a.storage_path);
+      adjLista.innerHTML = adjComp.length
+        ? adjComp
+            .map(
+              ({ a, i }) => `
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs">
+              <button type="button" data-crm-file-dl="${i}" class="flex items-center gap-1.5 font-medium text-primary hover:underline truncate text-left">
+                <span class="material-symbols-outlined text-[15px]">attach_file</span>
+                <span class="truncate">${escapeHtml(a.nombre || "Archivo")}</span>
+              </button>
+              ${puedeEditarCRM ? `<button type="button" data-crm-file-del="${i}" class="text-gray-400 hover:text-red-600" title="Eliminar archivo"><span class="material-symbols-outlined text-[16px]">delete</span></button>` : ""}
+            </div>`
+            )
+            .join("")
+        : `<p class="text-[11px] text-gray-400">Sin archivos complementarios adjuntos.</p>`;
+    }
+  }
+
+  async function descargarArchivoCrm(path, nombre = "archivo") {
+    if (!path) return;
+    try {
+      const { data, error } = await window.sb.storage.from("documentos").createSignedUrl(path, 120);
+      if (!error && data?.signedUrl) {
+        window.open(data.signedUrl, "_blank", "noopener");
+        return;
+      }
+      const { data: blob, error: errDl } = await window.sb.storage.from("documentos").download(path);
+      if (errDl) throw errDl;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nombre;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      manejarError(err, "No se pudo abrir el archivo");
+    }
+  }
+
+  async function subirArchivosCrm(files, tipoAdjunto = "adjunto_archivo") {
+    if (!oportunidadActual || !files?.length || !puedeEditarCRM) return;
+    try {
+      const oferta = oportunidadActual._oferta?.id
+        ? oportunidadActual._oferta
+        : await asegurarOfertaPreventa(oportunidadActual, { silencioso: false });
+      if (!oferta?.id) return mostrarAviso("No se pudo vincular la oferta para guardar archivos.", "error");
+
+      const carpeta = tipoAdjunto === "doc_cierre" ? "cierre" : "adjuntos";
+      const adjActuales = Array.isArray(oferta.adjuntos) ? [...oferta.adjuntos] : [];
+      let subidos = 0;
+
+      for (const file of files) {
+        const cleanName = file.name.replace(/[^\w.\-]+/g, "_");
+        const storagePath = `ofertas/${oferta.id}/${carpeta}/${Date.now()}_${cleanName}`;
+        const { error: errUp } = await window.sb.storage.from("documentos").upload(storagePath, file, { upsert: true });
+        if (errUp) continue;
+        adjActuales.push({
+          id: Date.now() + Math.floor(Math.random() * 1000),
+          tipo: tipoAdjunto,
+          nombre: file.name,
+          storage_path: storagePath,
+          subido_por: usuarioActualId || null,
+          subido_por_nombre: profile?.nombre_completo || "",
+          uploaded_at: new Date().toISOString(),
+        });
+        subidos++;
+      }
+
+      if (!subidos) return mostrarAviso("No se pudieron subir los archivos.", "error");
+
+      const { error: errDb } = await window.sb
+        .from("crm_ofertas_preventa")
+        .update({ adjuntos: adjActuales, updated_at: new Date().toISOString() })
+        .eq("id", oferta.id);
+      if (errDb) throw errDb;
+
+      oferta.adjuntos = adjActuales;
+      oportunidadActual._oferta = oferta;
+      renderArchivosCrmDrawer(oportunidadActual);
+      mostrarAviso(`${subidos} archivo(s) cargado(s).`, "exito");
+      await cargarDatos();
+      if (oportunidadActual?.id) {
+        const refreshed = oportunidades.find((x) => x.id === oportunidadActual.id);
+        if (refreshed) {
+          oportunidadActual = refreshed;
+          renderArchivosCrmDrawer(oportunidadActual);
+        }
+      }
+    } catch (err) {
+      manejarError(err, "No se pudieron subir los archivos");
+    }
+  }
+
+  async function eliminarArchivoCrm(idx) {
+    if (!oportunidadActual?._oferta?.id || !puedeEditarCRM) return;
+    const oferta = oportunidadActual._oferta;
+    const adjActuales = Array.isArray(oferta.adjuntos) ? [...oferta.adjuntos] : [];
+    const item = adjActuales[idx];
+    if (!item) return;
+    if (!confirm(`¿Eliminar el archivo "${item.nombre}"?`)) return;
+    try {
+      if (item.storage_path && typeof eliminarArchivoStorageSeguro === "function") {
+        await eliminarArchivoStorageSeguro(item.storage_path, "documentos");
+      }
+      adjActuales.splice(idx, 1);
+      const { error } = await window.sb
+        .from("crm_ofertas_preventa")
+        .update({ adjuntos: adjActuales, updated_at: new Date().toISOString() })
+        .eq("id", oferta.id);
+      if (error) throw error;
+      oferta.adjuntos = adjActuales;
+      renderArchivosCrmDrawer(oportunidadActual);
+      mostrarAviso("Archivo eliminado.", "info");
+      await cargarDatos();
+    } catch (err) {
+      manejarError(err, "No se pudo eliminar el archivo");
+    }
+  }
+
+  async function marcarOfertaGanadaYNotificar(op) {
+    if (!op) return;
+    const ahoraIso = new Date().toISOString();
+    let oferta = op._oferta?.id ? op._oferta : await asegurarOfertaPreventa(op, { silencioso: true });
+    if (oferta?.id) {
+      try {
+        await window.sb
+          .from("crm_ofertas_preventa")
+          .update({ estado: "ganada", updated_at: ahoraIso })
+          .eq("id", oferta.id);
+        oferta.estado = "ganada";
+        op._oferta = oferta;
+      } catch (e) { /* si la columna estado aún no tiene 'ganada' migrado, no bloquear */ }
+    }
+    const preventaId = op.preventa_responsable_id || oferta?.responsable_id || null;
+    if (typeof window.PCT_NOTIFICAR === "function") {
+      await window.PCT_NOTIFICAR({
+        tipo: "oferta_ganada",
+        titulo: `Oferta ganada: ${op.titulo}`,
+        mensaje: `${profile?.nombre_completo || "Comercial"} marcó la oportunidad como Cerrado Ganado. Ya pueden cargar el Excel y documentación del proyecto.`,
+        url: oferta?.id ? `ofertas.html?id=${oferta.id}` : `crm.html?id=${op.id}`,
+        usuario_destino: preventaId,
+        rol_destino: preventaId ? [] : ["preventa"],
+      });
     }
   }
 
@@ -1250,11 +1486,8 @@
     if (!titulo) return mostrarAviso("El título no puede estar vacío", "error");
 
     const etapa = document.getElementById("drawer-etapa").value;
-    if (etapa === "ganada" && !obtenerProyectoIdOp(oportunidadActual) && !oportunidadTieneOfertaAdjunta(oportunidadActual)) {
-      mostrarAviso("Debes adjuntar la oferta comercial (Excel) antes de pasar a Ganado y crear el proyecto.", "error");
-      abrirModalPuenteProyecto(oportunidadActual);
-      return;
-    }
+    const etapaAnterior = oportunidadActual.etapa;
+    if (!puedeEditarCRM) return mostrarAviso("Modo solo lectura.", "error");
 
     const btn = document.getElementById("btn-drawer-guardar");
     const textoOrig = btn ? btn.textContent : "";
@@ -1334,7 +1567,18 @@
         ? oportunidadActual.preventa_responsable_id || null
         : preventa_responsable_id;
 
-      if (ETAPAS_AUTO_PREVENTA.includes(etapa)) {
+      if (etapa === "ganada" && etapaAnterior !== "ganada") {
+        await marcarOfertaGanadaYNotificar({
+          ...oportunidadActual,
+          titulo,
+          cliente_id,
+          empresa_id: oportunidadActual.empresa_id || null,
+          preventa_responsable_id: oportunidadActual.preventa_responsable_id,
+          valor_estimado,
+          fecha_cierre_estimada,
+          descripcion,
+        });
+      } else if (ETAPAS_AUTO_PREVENTA.includes(etapa)) {
         await asegurarOfertaPreventa(
           {
             ...oportunidadActual,
@@ -1394,10 +1638,6 @@
     const totalVenta = soloItems.reduce((s, i) => s + Number(i.cantidad || 0) * Number(i.pu_venta || 0), 0);
     const totalCosto = soloItems.reduce((s, i) => s + Number(i.cantidad || 0) * Number(i.cu_material || 0), 0);
     const conCosto = soloItems.filter((i) => Number(i.cu_material || 0) > 0).length;
-    if (parsed.trm_cotizacion) {
-      const trmInp = document.getElementById("puente-trm");
-      if (trmInp) trmInp.value = parsed.trm_cotizacion;
-    }
     if (totalVenta > 0) {
       establecerValorMoneda(document.getElementById("puente-valor"), totalVenta);
     }
@@ -1480,9 +1720,13 @@
     document.getElementById("puente-cliente").value = clienteBase;
     document.getElementById("puente-empresa").value = empresaBase;
     establecerValorMoneda(document.getElementById("puente-valor"), valorBase);
-    document.getElementById("puente-trm").value = op._oferta?.trm_oferta ?? "";
     document.getElementById("puente-tipo-contrato").value = "aiu";
     document.getElementById("puente-categoria").value = "Instalación / Proyecto";
+
+    const docsCierreExist = op._oferta && typeof obtenerDocsCierreDeOferta === "function" ? obtenerDocsCierreDeOferta(op._oferta) : [];
+    if (docsLista && docsCierreExist.length) {
+      docsLista.textContent = `Incluye ${docsCierreExist.length} documento(s) de cierre ya cargados: ${docsCierreExist.map((d) => d.nombre).join(", ")}`;
+    }
 
     const banner = document.getElementById("puente-oferta-banner");
     const { path, nombre } = obtenerExcelDeOfertaVinculada(op._oferta);
@@ -1555,8 +1799,6 @@
       const clienteId = document.getElementById("puente-cliente").value || op.cliente_id || null;
       const empresaId = document.getElementById("puente-empresa").value || op.empresa_id || null;
       const valorBase = valorMoneda(document.getElementById("puente-valor"));
-      const trmRaw = document.getElementById("puente-trm").value.trim();
-      const trmVal = trmRaw === "" ? null : Number(trmRaw);
       const tipoContrato = document.getElementById("puente-tipo-contrato").value || "aiu";
       const categoria = document.getElementById("puente-categoria").value || "Instalación / Proyecto";
       const hoyLocal = (() => {
@@ -1676,29 +1918,24 @@
         }
       }
 
-      if (trmVal && Number.isFinite(trmVal)) {
-        try {
-          const { error: errTrm } = await window.sb.from("proyectos").update({ trm_cotizacion: trmVal }).eq("id", proyectoId);
-          if (errTrm && errTrm.code !== "42703" && errTrm.code !== "PGRST204" && !/trm_cotizacion|column/i.test(String(errTrm.message || ""))) {
-            console.warn("No se pudo guardar la TRM de cotización del proyecto:", errTrm);
-          }
-        } catch (eTrm) { /* silencioso si la columna trm_cotizacion no ha sido migrada */ }
-      }
-
       // 2. Importar Cotización + Presupuesto de costos en 1 solo paso si se cargó Excel
       let itemsImportados = 0;
       if (puenteExcelData?.items?.length && window.PCT?.insertarItems) {
         itemsImportados = await window.PCT.insertarItems(proyectoId, puenteExcelData.items, 0);
       }
 
-      // 2b. Vincular proyecto_id (y Excel si faltaba) en la oferta Pre-venta vinculada (defensivo)
+      // 2b. Vincular proyecto_id y marcar estado ganada en la oferta Pre-venta vinculada
       if (op._oferta?.id) {
         try {
           await window.sb
             .from("crm_ofertas_preventa")
-            .update({ proyecto_id: proyectoId, updated_at: new Date().toISOString() })
+            .update({ proyecto_id: proyectoId, estado: "ganada", updated_at: new Date().toISOString() })
             .eq("id", op._oferta.id);
-        } catch (eOfProy) { /* silencioso si la columna proyecto_id aún no está migrada */ }
+        } catch (eOfProy) {
+          try {
+            await window.sb.from("crm_ofertas_preventa").update({ proyecto_id: proyectoId }).eq("id", op._oferta.id);
+          } catch (eFallback) { /* silencioso */ }
+        }
       }
 
       // 3. Subir documentos de cierre + Excel cotización a Storage y tabla documentos
@@ -1728,14 +1965,39 @@
         }
       }
 
-      // 4. Notificación al equipo de Proyectos y Dirección
+      const docsCierrePrevios = op._oferta && typeof obtenerDocsCierreDeOferta === "function" ? obtenerDocsCierreDeOferta(op._oferta) : [];
+      for (const docC of docsCierrePrevios) {
+        try {
+          const urlDoc = window.sb.storage.from("documentos").getPublicUrl(docC.storage_path).data.publicUrl;
+          const { error: errDocC } = await window.sb.from("documentos").insert({
+            proyecto_id: proyectoId,
+            categoria: "otro",
+            nombre_archivo: docC.nombre || "Documento de cierre",
+            url: urlDoc,
+            subido_por: docC.subido_por || usuarioActualId || null,
+          });
+          if (!errDocC) docsSubidos++;
+        } catch (eDocPrev) { /* no bloqueante */ }
+      }
+
+      // 4. Notificación al Director de Proyectos, Dirección y Pre-venta
       if (typeof window.PCT_NOTIFICAR === "function") {
         await window.PCT_NOTIFICAR({
           tipo: "nuevo_proyecto",
           titulo: `Nuevo proyecto ganado: ${nombre}`,
-          mensaje: `Creado desde CRM Comercial${itemsImportados ? ` · ${itemsImportados} filas cargadas` : ""}${docsSubidos ? ` · ${docsSubidos} documento(s)` : ""}.`,
+          mensaje: `Creado desde CRM Comercial${itemsImportados ? ` · ${itemsImportados} filas cargadas` : ""}${docsSubidos ? ` · ${docsSubidos} documento(s)` : ""}. Pendiente asignación de coordinador.`,
           url: `proyecto-detalle.html?id=${proyectoId}`,
-          rol_destino: ["super_usuario", "directivo", "proyectos"],
+          rol_destino: ["director_proyectos", "super_usuario", "directivo"],
+          proyecto_id: proyectoId,
+        });
+        const preventaNotifId = op.preventa_responsable_id || op._oferta?.responsable_id || null;
+        await window.PCT_NOTIFICAR({
+          tipo: "nuevo_proyecto",
+          titulo: `Proyecto iniciado: ${nombre}`,
+          mensaje: `La oportunidad ganada pasó a Proyectos.`,
+          url: `proyecto-detalle.html?id=${proyectoId}`,
+          usuario_destino: preventaNotifId,
+          rol_destino: preventaNotifId ? [] : ["preventa"],
           proyecto_id: proyectoId,
         });
       }
@@ -1856,27 +2118,83 @@
     }
   }
 
-  function abrirModalCambioEtapa(op, nuevaEtapa, origen = "kanban", { forzarReversaPreventa = false } = {}) {
-    if (!op || !nuevaEtapa || (!forzarReversaPreventa && op.etapa === nuevaEtapa)) return;
-    if (nuevaEtapa === "ganada" && !obtenerProyectoIdOp(op) && !oportunidadTieneOfertaAdjunta(op)) {
-      if (origen === "drawer") {
-        document.getElementById("drawer-etapa").value = op.etapa || "prospecto";
+  async function ejecutarCambioEtapaDirecto(op, nuevaEtapa, origen = "kanban") {
+    if (!op || !nuevaEtapa || op.etapa === nuevaEtapa) return;
+    try {
+      const ahoraIso = new Date().toISOString();
+      const aLabel = ETAPAS[nuevaEtapa]?.label || nuevaEtapa;
+
+      let nuevaProb = Number(op.probabilidad ?? 20);
+      if (nuevaEtapa === "ganada") nuevaProb = 100;
+      else if (nuevaEtapa === "perdida" || nuevaEtapa === "descartada") nuevaProb = 0;
+      else if (nuevaEtapa === "cotizacion" && nuevaProb < 50) nuevaProb = 50;
+      else if (nuevaEtapa === "negociacion" && nuevaProb < 70) nuevaProb = 70;
+
+      const { error: errUpdate } = await window.sb
+        .from("crm_oportunidades")
+        .update({
+          etapa: nuevaEtapa,
+          probabilidad: nuevaProb,
+          updated_at: ahoraIso,
+        })
+        .eq("id", op.id);
+      if (errUpdate) throw errUpdate;
+
+      if (nuevaEtapa === "ganada") {
+        await marcarOfertaGanadaYNotificar({ ...op, etapa: nuevaEtapa, probabilidad: nuevaProb });
+      } else if (ETAPAS_AUTO_PREVENTA.includes(nuevaEtapa)) {
+        await asegurarOfertaPreventa({ ...op, etapa: nuevaEtapa, probabilidad: nuevaProb }, { silencioso: true });
       }
-      mostrarAviso("Debes adjuntar la oferta comercial (Excel) antes de pasar a Ganado y crear el proyecto.", "error");
-      abrirModalPuenteProyecto(op);
+
+      op.etapa = nuevaEtapa;
+      op.probabilidad = nuevaProb;
+      op.updated_at = ahoraIso;
+
+      if (origen === "drawer" && oportunidadActual?.id === op.id) {
+        oportunidadActual.etapa = nuevaEtapa;
+        oportunidadActual.probabilidad = nuevaProb;
+        document.getElementById("drawer-etapa").value = nuevaEtapa;
+        document.getElementById("drawer-probabilidad").value = nuevaProb;
+        document.getElementById("drawer-probabilidad-badge").textContent = `${nuevaProb}%`;
+      }
+
+      await cargarDatos();
+      if (origen === "drawer" && oportunidadActual?.id === op.id) {
+        const opRefrescada = oportunidades.find((o) => o.id === op.id) || oportunidadActual;
+        oportunidadActual = opRefrescada;
+        actualizarEstadoBanners(opRefrescada);
+        if (nuevaEtapa === "perdida" || nuevaEtapa === "descartada") {
+          setTimeout(() => document.getElementById("drawer-motivo-perdida")?.focus(), 40);
+        }
+      }
+
+      mostrarAviso(`Oportunidad movida a ${aLabel}`, "exito");
+    } catch (err) {
+      manejarError(err, "No se pudo cambiar la etapa de la oportunidad");
+      if (origen === "drawer" && oportunidadActual) {
+        document.getElementById("drawer-etapa").value = oportunidadActual.etapa || "prospecto";
+        actualizarEstadoBanners(oportunidadActual);
+      }
+    }
+  }
+
+  function abrirModalCambioEtapa(op, nuevaEtapa, origen = "kanban", { forzarReversaPreventa = false } = {}) {
+    if (!puedeEditarCRM) return mostrarAviso("Modo solo lectura.", "error");
+    if (!op || !nuevaEtapa || (!forzarReversaPreventa && op.etapa === nuevaEtapa)) return;
+
+    const esReversaPreventa = forzarReversaPreventa || (op.etapa === "negociacion" && nuevaEtapa === "cotizacion");
+    if (!esReversaPreventa) {
+      ejecutarCambioEtapaDirecto(op, nuevaEtapa, origen);
       return;
     }
 
-    const esReversaPreventa = forzarReversaPreventa || (op.etapa === "negociacion" && nuevaEtapa === "cotizacion");
     cambioEtapaPendiente = { id: op.id, etapaAnterior: op.etapa, nuevaEtapa, origen, esReversaPreventa };
     const deLabel = ETAPAS[op.etapa]?.label || op.etapa;
     const aLabel = ETAPAS[nuevaEtapa]?.label || nuevaEtapa;
 
     const tituloEl = document.getElementById("modal-cambio-etapa-titulo");
     if (tituloEl) {
-      tituloEl.textContent = esReversaPreventa
-        ? "Reversar cotización a Pre-venta (Cambio de cliente)"
-        : "Comentario de cambio de etapa";
+      tituloEl.textContent = "Reversar cotización a Pre-venta (Cambio de cliente)";
     }
     const resumenEl = document.getElementById("cambio-etapa-resumen");
     if (resumenEl) {
@@ -1958,6 +2276,8 @@
 
       if (esReversaPreventa) {
         await devolverOfertaPreventaPorCambio(op, comentario, ahoraIso);
+      } else if (nuevaEtapa === "ganada") {
+        await marcarOfertaGanadaYNotificar({ ...op, etapa: nuevaEtapa, probabilidad: nuevaProb });
       } else if (ETAPAS_AUTO_PREVENTA.includes(nuevaEtapa)) {
         await asegurarOfertaPreventa({ ...op, etapa: nuevaEtapa, probabilidad: nuevaProb }, { silencioso: true });
       }
@@ -1989,10 +2309,6 @@
           : `Oportunidad movida a ${aLabel}`,
         "exito"
       );
-
-      if (nuevaEtapa === "ganada" && !obtenerProyectoIdOp(op)) {
-        abrirModalPuenteProyecto(op);
-      }
     } catch (err) {
       manejarError(err, "No se pudo cambiar la etapa de la oportunidad");
     } finally {
@@ -2083,7 +2399,7 @@
 
     vistaTablero?.addEventListener("drop", (e) => {
       const col = e.target.closest(".kanban-col");
-      if (!col) return;
+      if (!col || !puedeEditarCRM) return;
       e.preventDefault();
       col.classList.remove("ring-2", "ring-primary", "bg-blue-50/60");
 
@@ -2168,7 +2484,7 @@
       }
     });
 
-    // Botones rápidos Ganada / Perdida en Drawer
+    // Botones rápidos Ganada / Perdida / Descartada en Drawer
     document.getElementById("btn-drawer-ganada")?.addEventListener("click", () => {
       if (oportunidadActual) abrirModalCambioEtapa(oportunidadActual, "ganada", "drawer");
     });
@@ -2176,6 +2492,35 @@
     document.getElementById("btn-drawer-perdida")?.addEventListener("click", () => {
       if (oportunidadActual) abrirModalCambioEtapa(oportunidadActual, "perdida", "drawer");
     });
+
+    document.getElementById("btn-drawer-descartada")?.addEventListener("click", () => {
+      if (oportunidadActual) abrirModalCambioEtapa(oportunidadActual, "descartada", "drawer");
+    });
+
+    document.getElementById("crm-docs-cierre-input")?.addEventListener("change", (e) => {
+      const files = [...(e.target.files || [])];
+      e.target.value = "";
+      if (files.length) subirArchivosCrm(files, "doc_cierre");
+    });
+    document.getElementById("crm-adjuntos-input")?.addEventListener("change", (e) => {
+      const files = [...(e.target.files || [])];
+      e.target.value = "";
+      if (files.length) subirArchivosCrm(files, "adjunto_archivo");
+    });
+    const onArchivoListaClick = async (e) => {
+      const btnDl = e.target.closest("[data-crm-file-dl]");
+      if (btnDl && oportunidadActual?._oferta) {
+        const item = oportunidadActual._oferta.adjuntos?.[Number(btnDl.dataset.crmFileDl)];
+        if (item?.storage_path) await descargarArchivoCrm(item.storage_path, item.nombre);
+        return;
+      }
+      const btnDel = e.target.closest("[data-crm-file-del]");
+      if (btnDel) {
+        await eliminarArchivoCrm(Number(btnDel.dataset.crmFileDel));
+      }
+    };
+    document.getElementById("crm-docs-cierre-lista")?.addEventListener("click", onArchivoListaClick);
+    document.getElementById("crm-adjuntos-lista")?.addEventListener("click", onArchivoListaClick);
 
     document.getElementById("drawer-etapa")?.addEventListener("change", (e) => {
       if (oportunidadActual && e.target.value !== oportunidadActual.etapa) {

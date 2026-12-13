@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32x32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/img/apple-touch-icon.png" />
+  <!-- Open Graph / Compartir en Redes Sociales (WhatsApp, LinkedIn, Facebook) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Pctronic · Sistema de Gestión y CRM" />
+  <meta property="og:description" content="Plataforma de gestión de proyectos, cotizaciones, CRM comercial y avance de obra para Pctronic Seguridad Electrónica." />
+  <meta property="og:image" content="https://pctronic-gestion-de-proyectos.vercel.app/assets/img/og-preview.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:url" content="https://pctronic-gestion-de-proyectos.vercel.app" />
+  <!-- Twitter Cards -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Pctronic · Sistema de Gestión y CRM" />
+  <meta name="twitter:description" content="Plataforma de proyectos, cotizaciones y CRM comercial para Pctronic Seguridad Electrónica." />
+  <meta name="twitter:image" content="https://pctronic-gestion-de-proyectos.vercel.app/assets/img/og-preview.png" />
+
+<title>Configuración · Pctronic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/tailwind.min.css?v=2.3" />
+<link rel="stylesheet" href="assets/css/styles.css" />
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" integrity="sha384-YieCqqg9gQufX7+5HcFvCEg/n3KUEdl8/Jb+A6J0npf1mB740VayvwKjTrtCeUoy" crossorigin="anonymous"></script>
+<script defer src="assets/js/config.js"></script>
+<script defer src="assets/js/supabaseClient.js"></script>
+<script defer src="assets/js/util.js?v=2.3"></script>
+</head>
+<body data-page="configuracion" data-title="Configuración" class="font-display bg-gray-50 text-gray-900 antialiased">
+
+<div id="app-sidebar"></div>
+<div class="lg:pl-64">
+  <div id="app-topbar"></div>
+
+  <main class="mx-auto max-w-6xl p-6 space-y-6">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">Configuración de Plataforma</h1>
+      <p class="text-xs text-gray-500 mt-1">Panel exclusivo para Super Usuario: integraciones, matriz de roles/empresas y parámetros generales.</p>
+    </div>
+
+    <!-- Pestañas -->
+    <div class="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
+      <button type="button" data-cfg-tab="integraciones"
+        class="cfg-tab inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">hub</span> Integraciones
+      </button>
+      <button type="button" data-cfg-tab="roles"
+        class="cfg-tab inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">admin_panel_settings</span> Empresas y Usuarios/Roles
+      </button>
+      <button type="button" data-cfg-tab="parametros"
+        class="cfg-tab inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span> Parámetros Generales
+      </button>
+    </div>
+
+    <!-- TAB 1: INTEGRACIONES -->
+    <section id="tab-integraciones" class="space-y-5">
+      <div class="grid gap-5 md:grid-cols-2">
+        <!-- Siigo API -->
+        <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-gray-900 flex items-center gap-2">
+                <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">receipt_long</span>
+                Siigo Nube API
+              </h2>
+              <p class="text-xs text-gray-500 mt-0.5">Sincronización en tiempo real de facturas de venta y conciliación.</p>
+            </div>
+            <span id="badge-siigo-estado" class="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-600">Verificando...</span>
+          </div>
+          <div id="info-siigo-detalle" class="rounded-lg border border-gray-100 bg-gray-50 p-3 text-xs text-gray-600 space-y-1">
+            Consultando estado del proxy <code>/api/siigo</code>...
+          </div>
+          <div class="text-xs text-gray-500 space-y-1">
+            <p class="font-semibold text-gray-700">Variables requeridas en Vercel (Environment Variables):</p>
+            <ul class="list-disc pl-5 space-y-0.5">
+              <li><code>SIIGO_USERNAME</code> (usuario API de Siigo)</li>
+              <li><code>SIIGO_ACCESS_KEY</code> (llave de acceso Siigo)</li>
+              <li><code>SIIGO_PARTNER_ID</code> (por defecto <code>GestionPctronic</code>)</li>
+            </ul>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+            <button id="btn-probar-siigo" type="button" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+              Reprobar conexión
+            </button>
+            <a href="facturacion.html" class="text-xs font-semibold text-primary hover:underline">Ir a Facturación →</a>
+          </div>
+        </div>
+
+        <!-- Correo Google Workspace -->
+        <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-gray-900 flex items-center gap-2">
+                <span class="material-symbols-outlined text-emerald-600 text-[20px]" aria-hidden="true">mail</span>
+                Correo Google Workspace (SMTP)
+              </h2>
+              <p class="text-xs text-gray-500 mt-0.5">Envío automático de notificaciones por correo a responsables.</p>
+            </div>
+            <span id="badge-smtp-estado" class="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-600">Verificando...</span>
+          </div>
+          <div id="info-smtp-detalle" class="rounded-lg border border-gray-100 bg-gray-50 p-3 text-xs text-gray-600 space-y-1">
+            Consultando estado de <code>/api/notificar-email</code>...
+          </div>
+          <div class="rounded-lg border border-blue-100 bg-blue-50/70 p-3 text-[11px] text-blue-900 space-y-1">
+            <p class="font-semibold">Configuración en Vercel (Google Workspace):</p>
+            <p>Usa una <strong>Contraseña de aplicación (App Password)</strong> de Google Workspace con verificación en 2 pasos activada:</p>
+            <p class="font-mono text-[10px]">SMTP_HOST=smtp.gmail.com · SMTP_PORT=465 · SMTP_USER · SMTP_PASS · SMTP_FROM</p>
+          </div>
+          <form id="form-test-email" class="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100">
+            <input id="test-email-to" type="email" required placeholder="correo@empresa.com"
+              class="flex-1 min-w-[180px] rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
+            <button id="btn-enviar-test-email" type="submit"
+              class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">send</span> Enviar prueba
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: EMPRESAS Y USUARIOS / ROLES -->
+    <section id="tab-roles" class="hidden space-y-5">
+      <div class="grid gap-4 md:grid-cols-2">
+        <a href="usuarios.html" class="group rounded-xl border border-gray-200 bg-white p-5 shadow-sm hover:border-primary/40 hover:shadow-md transition-all flex items-center justify-between">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">Gestión de Accesos</p>
+            <h3 class="text-base font-bold text-gray-900 group-hover:text-primary mt-0.5">Usuarios y Asignación de Roles</h3>
+            <p id="cfg-conteo-usuarios" class="text-xs text-gray-500 mt-1">Cargando usuarios...</p>
+          </div>
+          <span class="material-symbols-outlined text-3xl text-primary" aria-hidden="true">manage_accounts</span>
+        </a>
+        <a href="empresas.html" class="group rounded-xl border border-gray-200 bg-white p-5 shadow-sm hover:border-primary/40 hover:shadow-md transition-all flex items-center justify-between">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">Razones Sociales</p>
+            <h3 class="text-base font-bold text-gray-900 group-hover:text-primary mt-0.5">Empresas Ejecutoras</h3>
+            <p id="cfg-conteo-empresas" class="text-xs text-gray-500 mt-1">Cargando empresas...</p>
+          </div>
+          <span class="material-symbols-outlined text-3xl text-primary" aria-hidden="true">domain</span>
+        </a>
+      </div>
+
+      <div class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+        <div class="border-b border-gray-100 px-5 py-3.5 bg-gray-50">
+          <h2 class="text-sm font-bold text-gray-900">Matriz de Roles y Permisos Activos</h2>
+          <p class="text-xs text-gray-500">Resumen automático de módulos y capacidades habilitadas por rol en la plataforma.</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-gray-50 text-[10px] uppercase text-gray-500 border-b border-gray-100">
+              <tr>
+                <th class="px-4 py-3">Rol</th>
+                <th class="px-4 py-3">Módulos visibles</th>
+                <th class="px-4 py-3">Reglas clave</th>
+              </tr>
+            </thead>
+            <tbody id="tabla-matriz-roles" class="divide-y divide-gray-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PARÁMETROS GENERALES -->
+    <section id="tab-parametros" class="hidden space-y-5">
+      <form id="form-parametros" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm space-y-5 max-w-2xl">
+        <div>
+          <h2 class="text-base font-bold text-gray-900">Parámetros Generales de Impuestos y AIU</h2>
+          <p class="text-xs text-gray-500 mt-0.5">Valores por defecto usados en cálculos rápidos de ofertas y cotizaciones.</p>
+        </div>
+
+        <div id="aviso-parametros-bd" class="hidden rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"></div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label for="param-iva" class="block font-semibold text-gray-700 mb-1">IVA por defecto (%)</label>
+            <input id="param-iva" type="number" step="0.1" min="0" max="100" required
+              class="w-full rounded-lg border-gray-300 text-sm font-semibold focus:border-primary focus:ring-primary" />
+          </div>
+          <div>
+            <label for="param-admin" class="block font-semibold text-gray-700 mb-1">Administración A (%)</label>
+            <input id="param-admin" type="number" step="0.1" min="0" max="100" required
+              class="w-full rounded-lg border-gray-300 text-sm font-semibold focus:border-primary focus:ring-primary" />
+          </div>
+          <div>
+            <label for="param-imprevistos" class="block font-semibold text-gray-700 mb-1">Imprevistos I (%)</label>
+            <input id="param-imprevistos" type="number" step="0.1" min="0" max="100" required
+              class="w-full rounded-lg border-gray-300 text-sm font-semibold focus:border-primary focus:ring-primary" />
+          </div>
+          <div>
+            <label for="param-utilidad" class="block font-semibold text-gray-700 mb-1">Utilidad U (%)</label>
+            <input id="param-utilidad" type="number" step="0.1" min="0" max="100" required
+              class="w-full rounded-lg border-gray-300 text-sm font-semibold focus:border-primary focus:ring-primary" />
+          </div>
+        </div>
+
+        <div class="rounded-lg border border-gray-100 bg-gray-50 px-4 py-3 flex items-center justify-between text-xs">
+          <span class="font-medium text-gray-600">Total AIU configurado (A + I + U):</span>
+          <span id="param-aiu-total" class="text-sm font-bold text-primary">25%</span>
+        </div>
+
+        <div class="flex justify-end pt-2 border-t border-gray-100">
+          <button id="btn-guardar-parametros" type="submit"
+            class="rounded-lg bg-primary px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+            Guardar Parámetros
+          </button>
+        </div>
+      </form>
+    </section>
+  </main>
+</div>
+
+<script defer src="assets/js/layout.js?v=2.3"></script>
+<script defer src="assets/js/pages/configuracion-page.js"></script>
+</body>
+</html>

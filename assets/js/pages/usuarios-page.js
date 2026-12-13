@@ -12,12 +12,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   const ROLES_OPCIONES = [
     { value: "super_usuario", label: "Super Usuario" },
     { value: "directivo", label: "Directivo" },
+    { value: "director_comercial", label: "Director Comercial" },
     { value: "jefe_comercial", label: "Jefe Comercial" },
     { value: "comercial", label: "Comercial" },
     { value: "preventa", label: "Preventa / Ofertas" },
+    { value: "director_proyectos", label: "Director de Proyectos" },
+    { value: "proyectos", label: "Coordinador de Proyectos" },
     { value: "jefe_compras", label: "Jefe de Compras" },
     { value: "compras", label: "Compras" },
-    { value: "proyectos", label: "Proyectos (Coordinador)" },
   ];
 
   const MODULOS_FALLBACK = {
@@ -35,7 +37,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const CATALOGO = window.PCT_MODULOS_CATALOGO || MODULOS_FALLBACK;
   const MODULOS_LISTA = Object.values(CATALOGO);
-  const MODULOS_ASIGNABLES = MODULOS_LISTA.filter((m) => m.key !== "usuarios");
+  const MODULOS_ASIGNABLES = MODULOS_LISTA.filter((m) => m.key !== "usuarios" && m.key !== "configuracion");
 
   const ROLES_CFG = window.PCT_ROLES_CONFIG || {};
 

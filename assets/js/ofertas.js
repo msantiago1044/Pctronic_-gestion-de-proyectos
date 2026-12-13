@@ -1,5 +1,5 @@
 // ============================================================================
-// OFERTAS PRE-VENTA · Tablero Kanban + Lista + Relevos de Responsable
+// OFERTAS PRE-VENTA · Tablero Kanban + Lista + Ofertas Ganadas
 // Tabla: public.crm_ofertas_preventa
 // ============================================================================
 (async () => {
@@ -8,13 +8,20 @@
   const usuarioActualId = session?.user?.id;
   const rolNorm = typeof normalizarRol === "function" ? normalizarRol(profile?.rol) : (profile?.rol || "proyectos");
   const esComercialSolo = rolNorm === "comercial";
-  const puedeEnviarAProyecto = ["comercial", "jefe_comercial", "super_usuario", "directivo"].includes(rolNorm);
+  const puedeVerTodasOfertas = window.PCT_ROL_INFO?.puedeVerTodasOfertas !== false;
+  const puedeEditarOfertas = window.PCT_ROL_INFO?.puedeEditarOfertas !== false;
+  const puedeEnviarAProyecto = ["comercial", "jefe_comercial", "director_comercial", "super_usuario"].includes(rolNorm);
+
+  if (!puedeEditarOfertas) {
+    document.getElementById("btn-nueva-oferta")?.classList.add("hidden");
+  }
 
   const ESTADOS = {
     levantamiento: { label: "Visita / Levantamiento", color: "bg-slate-500", badge: "bg-slate-100 text-slate-800", comercial: true },
     en_proceso: { label: "En proceso", color: "bg-primary", badge: "bg-blue-100 text-blue-800", comercial: false },
     finalizado: { label: "Finalizado", color: "bg-amber-500", badge: "bg-amber-100 text-amber-800", comercial: false },
     enviado_comercial: { label: "Enviado al Comercial", color: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800", comercial: true },
+    ganada: { label: "Oferta Ganada", color: "bg-emerald-600", badge: "bg-emerald-100 text-emerald-800", comercial: true },
   };
 
   function normalizarEstadoOferta(estado) {
@@ -38,9 +45,6 @@
   let oportunidadesPorId = new Map();
   let oportunidadesPorOfertaId = new Map();
   let vistaActual = localStorage.getItem("pctronic_ofertas_vista") || "tablero";
-  let relevoPendiente = null; // { id, nuevoEstado, origen }
-  let cambioEtapaOfertaPendiente = null; // { id, deEstado, nuevoEstado, origen }
-  let envioComercialPendiente = null; // { id, origen }
   let arrastrandoId = null;
   let puenteExcelData = null; // { items, trm_cotizacion, inicio, archivoNombre }
   let puenteArchivoFile = null;
@@ -93,7 +97,10 @@
       if (resCli.error) throw resCli.error;
       if (resEmp.error) throw resEmp.error;
       if (resProf.error) throw resProf.error;
-      ofertas = resOf.data || [];
+      const todasOfertas = resOf.data || [];
+      ofertas = puedeVerTodasOfertas
+        ? todasOfertas
+        : todasOfertas.filter((o) => !o.responsable_id || o.responsable_id === usuarioActualId || o.creado_por === usuarioActualId);
       clientes = resCli.data || [];
       empresas = resEmp.data || [];
       perfiles = resProf.data || [];
@@ -132,14 +139,12 @@
       const el = document.getElementById(id);
       if (el) el.innerHTML = `<option value="">Sin empresa</option>${optsEmp}`;
     });
-    ["drawer-responsable", "nuevo-responsable", "relevo-responsable"].forEach((id) => {
+    ["drawer-responsable", "nuevo-responsable"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.innerHTML = `<option value="">Sin asignar</option>${optsProf}`;
     });
-    ["drawer-comercial-destino", "envio-comercial-destino"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.innerHTML = `<option value="">Selecciona comercial...</option>${optsProf}`;
-    });
+    const elComDest = document.getElementById("drawer-comercial-destino");
+    if (elComDest) elComDest.innerHTML = `<option value="">Selecciona comercial...</option>${optsProf}`;
     const selFiltroResp = document.getElementById("filtro-responsable");
     if (selFiltroResp) selFiltroResp.innerHTML = `<option value="">Responsable: Todos</option>${optsProf}`;
   }
@@ -147,7 +152,8 @@
   function actualizarKPIs() {
     const activas = ofertas.filter((o) => ["levantamiento", "en_proceso"].includes(normalizarEstadoOferta(o.estado)));
     const finalizadas = ofertas.filter((o) => normalizarEstadoOferta(o.estado) === "finalizado");
-    const enviadas = ofertas.filter((o) => normalizarEstadoOferta(o.estado) === "enviado_comercial");
+    const enviadas = ofertas.filter((o) => ["enviado_comercial", "ganada"].includes(normalizarEstadoOferta(o.estado)));
+    const ganadas = ofertas.filter((o) => normalizarEstadoOferta(o.estado) === "ganada");
     const montoEnviadas = enviadas.reduce((s, o) => s + Number(o.valor_estimado || 0), 0);
 
     document.getElementById("kpi-total").textContent = ofertas.length;
@@ -155,6 +161,8 @@
     document.getElementById("kpi-finalizadas").textContent = finalizadas.length;
     document.getElementById("kpi-enviadas").textContent = enviadas.length;
     document.getElementById("kpi-enviadas-monto").textContent = formatoMoneda(montoEnviadas);
+    const badgeGanadas = document.getElementById("badge-ganadas-count");
+    if (badgeGanadas) badgeGanadas.textContent = ganadas.length;
   }
 
   function getFiltradas() {
@@ -176,21 +184,71 @@
 
   function render() {
     const filtradas = getFiltradas();
-    document.getElementById("contador-resultados").textContent = `${filtradas.length} oferta${filtradas.length === 1 ? "" : "s"}`;
+    const vTab = document.getElementById("vista-tablero");
+    const vLis = document.getElementById("vista-lista");
+    const vGan = document.getElementById("vista-ganadas");
 
     if (vistaActual === "tablero") {
-      document.getElementById("vista-tablero").classList.remove("hidden");
-      document.getElementById("vista-lista").classList.add("hidden");
-      renderTablero(filtradas);
+      const activasTablero = filtradas.filter((o) => normalizarEstadoOferta(o.estado) !== "ganada");
+      document.getElementById("contador-resultados").textContent = `${activasTablero.length} oferta${activasTablero.length === 1 ? "" : "s"} en tablero`;
+      vTab?.classList.remove("hidden");
+      vLis?.classList.add("hidden");
+      vGan?.classList.add("hidden");
+      renderTablero(activasTablero);
+    } else if (vistaActual === "ganadas") {
+      const ganadas = filtradas.filter((o) => normalizarEstadoOferta(o.estado) === "ganada");
+      document.getElementById("contador-resultados").textContent = `${ganadas.length} oferta${ganadas.length === 1 ? "" : "s"} ganada${ganadas.length === 1 ? "" : "s"}`;
+      vTab?.classList.add("hidden");
+      vLis?.classList.add("hidden");
+      vGan?.classList.remove("hidden");
+      renderGanadas(ganadas);
     } else {
-      document.getElementById("vista-tablero").classList.add("hidden");
-      document.getElementById("vista-lista").classList.remove("hidden");
+      document.getElementById("contador-resultados").textContent = `${filtradas.length} oferta${filtradas.length === 1 ? "" : "s"}`;
+      vTab?.classList.add("hidden");
+      vLis?.classList.remove("hidden");
+      vGan?.classList.add("hidden");
       renderLista(filtradas);
     }
   }
 
+  function renderGanadas(ganadas) {
+    const grid = document.getElementById("ganadas-grid");
+    if (!grid) return;
+    if (!ganadas.length) {
+      grid.innerHTML = `<div class="col-span-full rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-xs text-gray-400">No hay ofertas ganadas todavía.</div>`;
+      return;
+    }
+    grid.innerHTML = ganadas
+      .map((o) => {
+        const docsCierre = typeof obtenerDocsCierreDeOferta === "function" ? obtenerDocsCierreDeOferta(o) : [];
+        const excelInfo = obtenerExcelDeOferta(o);
+        const pdfInfo = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(o) : { path: null, nombre: null };
+        const proyId = obtenerProyectoIdDeOferta(o);
+        const valoresOf = typeof obtenerValoresOferta === "function" ? obtenerValoresOferta(o) : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+        return `
+          <div class="rounded-xl border border-emerald-200 bg-white p-4 shadow-sm hover:shadow-md hover:border-emerald-400 transition-all cursor-pointer space-y-2.5" data-id="${o.id}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                <span class="material-symbols-outlined text-[13px]">verified</span> Oferta Ganada
+              </span>
+              ${proyId ? `<a href="proyecto-detalle.html?id=${encodeURIComponent(proyId)}" class="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700">Ver Proyecto →</a>` : `<span class="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">Pendiente convertir a Proyecto</span>`}
+            </div>
+            <div>
+              <h3 class="text-sm font-bold text-gray-900 line-clamp-2">${escapeHtml(o.titulo)}</h3>
+              <p class="text-xs text-gray-500 mt-0.5">${escapeHtml(o.clientes?.nombre || "Sin cliente")}${o.empresas?.nombre ? " · " + escapeHtml(o.empresas.nombre) : ""}</p>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2 text-xs">
+              <span class="font-bold text-gray-900">${formatoMoneda(valoresOf.antesImpuestos || o.valor_estimado)}</span>
+              <span class="text-[11px] text-gray-500">Docs cierre: <b>${docsCierre.length}</b>${excelInfo.path ? " · Excel ✔" : ""}${pdfInfo.path ? " · PDF ✔" : ""}</span>
+            </div>
+            <p class="text-[11px] text-primary font-semibold">Clic para cargar o revisar documentación →</p>
+          </div>`;
+      })
+      .join("");
+  }
+
   function renderTablero(filtradas) {
-    Object.keys(ESTADOS).forEach((estado) => {
+    ["levantamiento", "en_proceso", "finalizado", "enviado_comercial"].forEach((estado) => {
       const cont = document.getElementById(`cards-${estado}`);
       if (!cont) return;
       const lista = filtradas.filter((o) => normalizarEstadoOferta(o.estado) === estado);
@@ -224,7 +282,7 @@
           const mostrarEnviarComercial = estadoNorm === "finalizado" && conArchivo;
 
           return `
-            <div draggable="true" class="card-oferta group rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm hover:shadow-md hover:border-primary/40 transition-all cursor-grab active:cursor-grabbing" data-id="${o.id}">
+            <div draggable="${puedeEditarOfertas ? "true" : "false"}" class="card-oferta group rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm hover:shadow-md hover:border-primary/40 transition-all ${puedeEditarOfertas ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"}" data-id="${o.id}">
               <div class="flex items-center justify-between gap-1 mb-2">
                 <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold ${pr.badge}">${pr.label}</span>
                 <div class="flex items-center gap-1 flex-wrap justify-end">
@@ -257,14 +315,14 @@
                 <span class="flex items-center gap-1"><span class="material-symbols-outlined text-[13px]">event</span>${o.fecha_limite ? formatoFecha(o.fecha_limite) : "Sin fecha"}</span>
                 <div class="flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary font-bold" title="${escapeHtml(resp)}">${inicial}</div>
               </div>
-              ${mostrarEnviarComercial ? `
+              ${mostrarEnviarComercial && puedeEditarOfertas ? `
               <div class="mt-2.5 pt-2 border-t border-gray-100">
                 <button type="button" data-action="enviar-comercial" data-oferta-id="${o.id}"
                   class="flex w-full items-center justify-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 shadow-sm transition-colors">
                   <span class="material-symbols-outlined text-[14px]">send</span> Enviar al Comercial
                 </button>
               </div>` : ""}
-              <div class="mt-2 flex items-center justify-between gap-1 border-t border-gray-100 pt-2">
+              ${puedeEditarOfertas ? `<div class="mt-2 flex items-center justify-between gap-1 border-t border-gray-100 pt-2">
                 <button type="button" data-action="duplicar" data-oferta-id="${o.id}"
                   class="inline-flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[10px] font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors" title="Duplicar oferta en Levantamiento">
                   <span class="material-symbols-outlined text-[13px]">content_copy</span> Duplicar
@@ -281,7 +339,7 @@
                   class="inline-flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[10px] font-medium ${estadoNorm === "finalizado" ? "text-gray-300 cursor-not-allowed" : "text-amber-700 hover:bg-amber-50 hover:text-amber-900"} transition-colors" title="Mover a Finalizado">
                   <span class="material-symbols-outlined text-[13px]">task_alt</span> Finalizar
                 </button>`}
-              </div>
+              </div>` : ""}
             </div>`;
         })
         .join("");
@@ -345,46 +403,63 @@
   function renderAdjuntos() {
     const lista = (Array.isArray(ofertaActual?.adjuntos) ? ofertaActual.adjuntos : [])
       .map((a, i) => ({ a, i }))
-      .filter(({ a }) => a && a.tipo !== "oferta_pdf" && a.tipo !== "valores_oferta");
+      .filter(({ a }) => a && a.tipo !== "oferta_pdf" && a.tipo !== "valores_oferta" && a.tipo !== "doc_cierre");
     const cont = document.getElementById("drawer-adjuntos-lista");
+    if (!cont) return;
     cont.innerHTML = lista.length
       ? lista
           .map(({ a, i }) => {
+            if (a.storage_path) {
+              return `
+              <div class="flex items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/70 px-3 py-1.5 text-xs">
+                <button type="button" data-adj-dl="${i}" class="flex items-center gap-1.5 font-medium text-primary hover:underline truncate text-left">
+                  <span class="material-symbols-outlined text-[15px]">attach_file</span> ${escapeHtml(a.nombre || "Archivo")}
+                </button>
+                ${puedeEditarOfertas ? `<button type="button" data-adj-del="${i}" class="text-gray-400 hover:text-red-600"><span class="material-symbols-outlined text-[16px]">delete</span></button>` : ""}
+              </div>`;
+            }
             const href = (typeof urlSegura === "function" ? urlSegura(a.url) : "") || "#";
             return `
           <div class="flex items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/70 px-3 py-1.5 text-xs">
             <a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1.5 font-medium text-primary hover:underline truncate">
               <span class="material-symbols-outlined text-[15px]">link</span> ${escapeHtml(a.nombre)}
             </a>
-            <button type="button" data-adj-del="${i}" class="text-gray-400 hover:text-red-600"><span class="material-symbols-outlined text-[16px]">delete</span></button>
+            ${puedeEditarOfertas ? `<button type="button" data-adj-del="${i}" class="text-gray-400 hover:text-red-600"><span class="material-symbols-outlined text-[16px]">delete</span></button>` : ""}
           </div>`;
           })
           .join("")
-      : `<p class="text-[11px] text-gray-400">Sin enlaces adjuntos.</p>`;
+      : `<p class="text-[11px] text-gray-400">Sin adjuntos o enlaces complementarios.</p>`;
   }
 
-  function renderRelevos() {
-    const lista = Array.isArray(ofertaActual?.historial_relevos) ? ofertaActual.historial_relevos : [];
-    const cont = document.getElementById("drawer-relevos-lista");
+  function renderDocsCierreOferta() {
+    const wrap = document.getElementById("drawer-docs-cierre-wrap");
+    const cont = document.getElementById("oferta-docs-cierre-lista");
+    if (!wrap || !cont || !ofertaActual) return;
+    const estadoNorm = normalizarEstadoOferta(ofertaActual.estado);
+    const linkedOp = obtenerOportunidadDeOferta(ofertaActual);
+    const proyId = obtenerProyectoIdDeOferta(ofertaActual);
+    const mostrar = estadoNorm === "ganada" || linkedOp?.etapa === "ganada" || Boolean(proyId);
+    wrap.classList.toggle("hidden", !mostrar);
+    if (!mostrar) return;
+
+    const lista = (Array.isArray(ofertaActual.adjuntos) ? ofertaActual.adjuntos : [])
+      .map((a, i) => ({ a, i }))
+      .filter(({ a }) => a && a.tipo === "doc_cierre" && a.storage_path);
     cont.innerHTML = lista.length
-      ? [...lista]
-          .reverse()
-          .map((r) => {
-            const deEst = r.de_estado ? (ESTADOS[normalizarEstadoOferta(r.de_estado)]?.label || r.de_estado) : "Inicio";
-            const aEst = ESTADOS[normalizarEstadoOferta(r.a_estado)]?.label || r.a_estado;
-            const tituloRelevo = r.de_estado && r.de_estado === r.a_estado ? `Seguimiento · ${aEst}` : `${deEst} → ${aEst}`;
-            return `
-            <div class="rounded-lg border border-gray-100 bg-gray-50 p-2.5 text-xs">
-              <div class="flex items-center justify-between">
-                <span class="font-semibold text-gray-800">${escapeHtml(tituloRelevo)}</span>
-                <span class="text-[10px] text-gray-400">${formatoFecha(r.fecha)}</span>
-              </div>
-              <p class="mt-0.5 text-[11px] text-gray-600">Responsable: <b>${escapeHtml(nombrePerfil(r.a_responsable_id))}</b></p>
-              ${r.nota ? `<p class="mt-0.5 text-[11px] text-gray-500 italic">"${escapeHtml(r.nota)}"</p>` : ""}
-            </div>`;
-          })
+      ? lista
+          .map(
+            ({ a, i }) => `
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs">
+            <button type="button" data-doc-cierre-dl="${i}" class="flex items-center gap-1.5 font-medium text-emerald-900 hover:underline truncate text-left">
+              <span class="material-symbols-outlined text-[15px] text-emerald-600">description</span>
+              <span class="truncate">${escapeHtml(a.nombre || "Documento")}</span>
+              ${a.subido_por_nombre ? `<span class="text-[10px] text-gray-400">· ${escapeHtml(a.subido_por_nombre)}</span>` : ""}
+            </button>
+            ${puedeEditarOfertas ? `<button type="button" data-doc-cierre-del="${i}" class="text-gray-400 hover:text-red-600" title="Eliminar archivo"><span class="material-symbols-outlined text-[16px]">delete</span></button>` : ""}
+          </div>`
+          )
           .join("")
-      : `<p class="text-[11px] text-gray-400">Sin relevos registrados.</p>`;
+      : `<p class="text-[11px] text-emerald-800/70">Sin documentos de cierre cargados todavía.</p>`;
   }
 
   function obtenerProyectoIdDeOferta(o) {
@@ -406,7 +481,14 @@
     }
     const adj = Array.isArray(o.adjuntos)
       ? o.adjuntos.find(
-          (a) => a && a.storage_path && a.tipo !== "oferta_pdf" && a.tipo !== "valores_oferta" && !/\.pdf$/i.test(String(a.nombre || ""))
+          (a) =>
+            a &&
+            a.storage_path &&
+            a.tipo !== "oferta_pdf" &&
+            a.tipo !== "valores_oferta" &&
+            a.tipo !== "doc_cierre" &&
+            a.tipo !== "adjunto_archivo" &&
+            !/\.pdf$/i.test(String(a.nombre || ""))
         )
       : null;
     if (adj) return { path: adj.storage_path, nombre: adj.nombre || "Cotizacion.xlsx" };
@@ -435,6 +517,7 @@
     const estadoEl = document.getElementById("oferta-pdf-estado");
     const btnVer = document.getElementById("btn-oferta-pdf-ver");
     const btnDesc = document.getElementById("btn-oferta-pdf-descargar");
+    const btnDel = document.getElementById("btn-oferta-pdf-eliminar");
     const btnLbl = document.getElementById("oferta-pdf-btn-lbl");
     const { path, nombre } = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(o) : { path: null, nombre: null };
 
@@ -448,6 +531,10 @@
         btnDesc.classList.remove("hidden");
         btnDesc.classList.add("inline-flex");
       }
+      if (btnDel) {
+        btnDel.classList.toggle("hidden", !puedeEditarOfertas);
+        btnDel.classList.toggle("inline-flex", puedeEditarOfertas);
+      }
       if (btnLbl) btnLbl.textContent = "Reemplazar PDF";
     } else {
       if (estadoEl) estadoEl.textContent = "Sin PDF de oferta adjunto todavía.";
@@ -458,6 +545,10 @@
       if (btnDesc) {
         btnDesc.classList.add("hidden");
         btnDesc.classList.remove("inline-flex");
+      }
+      if (btnDel) {
+        btnDel.classList.add("hidden");
+        btnDel.classList.remove("inline-flex");
       }
       if (btnLbl) btnLbl.textContent = "Subir PDF";
     }
@@ -485,6 +576,7 @@
   function pintarBloqueExcelOferta(o) {
     const estadoEl = document.getElementById("oferta-excel-estado");
     const btnDesc = document.getElementById("btn-oferta-excel-descargar");
+    const btnDel = document.getElementById("btn-oferta-excel-eliminar");
     const btnLbl = document.getElementById("oferta-excel-btn-lbl");
     const trmEl = document.getElementById("oferta-trm");
     const prevEl = document.getElementById("oferta-excel-preview");
@@ -497,12 +589,20 @@
         btnDesc.classList.remove("hidden");
         btnDesc.classList.add("inline-flex");
       }
+      if (btnDel) {
+        btnDel.classList.toggle("hidden", !puedeEditarOfertas);
+        btnDel.classList.toggle("inline-flex", puedeEditarOfertas);
+      }
       if (btnLbl) btnLbl.textContent = "Reemplazar Excel";
     } else {
       if (estadoEl) estadoEl.textContent = "Sin archivo Excel adjunto todavía.";
       if (btnDesc) {
         btnDesc.classList.add("hidden");
         btnDesc.classList.remove("inline-flex");
+      }
+      if (btnDel) {
+        btnDel.classList.add("hidden");
+        btnDel.classList.remove("inline-flex");
       }
       if (btnLbl) btnLbl.textContent = "Subir Excel";
     }
@@ -639,7 +739,16 @@
     pintarCamposValorOferta(ofertaActual);
     renderSubtareas();
     renderAdjuntos();
-    renderRelevos();
+    renderDocsCierreOferta();
+
+    const drawerPanel = document.getElementById("drawer-panel");
+    if (drawerPanel) {
+      drawerPanel.querySelectorAll("input, select, textarea").forEach((el) => {
+        el.disabled = !puedeEditarOfertas;
+      });
+    }
+    document.getElementById("btn-drawer-guardar")?.classList.toggle("hidden", !puedeEditarOfertas);
+    document.getElementById("btn-drawer-eliminar")?.classList.toggle("hidden", !window.PCT_ROL_INFO?.esSuperUsuario);
 
     document.getElementById("drawer-backdrop").classList.remove("hidden");
     setTimeout(() => document.getElementById("drawer-panel").classList.remove("translate-x-full"), 10);
@@ -651,35 +760,6 @@
       document.getElementById("drawer-backdrop").classList.add("hidden");
       ofertaActual = null;
     }, 200);
-  }
-
-  // Envío directo al Comercial (solo en Finalizado con archivo de oferta cargado)
-  function abrirModalEnviarComercial(id, origen = "kanban") {
-    const o = ofertas.find((x) => x.id === id);
-    if (!o) return;
-    if (normalizarEstadoOferta(o.estado) !== "finalizado" || !tieneArchivoOferta(o)) {
-      mostrarAviso("Para enviar al Comercial, la oferta debe estar en Finalizado y tener el PDF o Excel cargado.", "error");
-      return;
-    }
-    envioComercialPendiente = { id, origen };
-    const comercialSugerido = obtenerComercialSugerido(o);
-    const resumenEl = document.getElementById("envio-comercial-resumen");
-    if (resumenEl) {
-      resumenEl.innerHTML = `Vas a enviar la oferta <b>${escapeHtml(o.titulo)}</b> al comercial para que la presente al cliente desde el CRM. Confirma el comercial destinatario:`;
-    }
-    const selDest = document.getElementById("envio-comercial-destino");
-    if (selDest) selDest.value = comercialSugerido || "";
-    const notaEl = document.getElementById("envio-comercial-nota");
-    if (notaEl) notaEl.value = "";
-    document.getElementById("modal-enviar-comercial")?.classList.remove("hidden");
-  }
-
-  function cerrarModalEnviarComercial(revertirSelect = true) {
-    document.getElementById("modal-enviar-comercial")?.classList.add("hidden");
-    if (revertirSelect && envioComercialPendiente?.origen === "drawer" && ofertaActual) {
-      document.getElementById("drawer-estado").value = normalizarEstadoOferta(ofertaActual.estado);
-    }
-    envioComercialPendiente = null;
   }
 
   async function actualizarEstadoOfertaConFallback(id, { estado, comercialDestinoId, enviadoComercialAt, responsableId, historial, adjuntos, valorEstimado, ahoraIso }) {
@@ -816,7 +896,6 @@
         });
       }
 
-      cerrarModalEnviarComercial(false);
       mostrarAviso(
         destinoId
           ? `Oferta enviada a ${nombrePerfil(destinoId)} y notificada.`
@@ -832,8 +911,11 @@
     }
   }
 
-  // Cambio de etapa con comentario obligatorio conservando el mismo responsable de Pre-venta
-  function abrirModalRelevo(id, nuevoEstado, origen = "kanban") {
+  // Cambio de etapa directo sin modal bloqueante de comentarios ni relevos
+  async function cambiarEstadoOferta(id, nuevoEstado, origen = "kanban") {
+    if (!puedeEditarOfertas) {
+      return mostrarAviso("No tienes permisos para modificar ofertas.", "error");
+    }
     const o = ofertas.find((x) => x.id === id);
     if (!o) return;
     const estadoActualNorm = normalizarEstadoOferta(o.estado);
@@ -851,50 +933,8 @@
         }
         return;
       }
-      enviarOfertaAlComercial(id, obtenerComercialSugerido(o), "", { desdeDrawer: origen === "drawer" });
+      await enviarOfertaAlComercial(id, obtenerComercialSugerido(o), "", { desdeDrawer: origen === "drawer" });
       return;
-    }
-
-    cambioEtapaOfertaPendiente = { id, deEstado: estadoActualNorm, nuevoEstado: nuevoNorm, origen };
-    const deLabel = ESTADOS[estadoActualNorm]?.label || estadoActualNorm;
-    const aLabel = ESTADOS[nuevoNorm]?.label || nuevoNorm;
-    const resEl = document.getElementById("oferta-cambio-resumen");
-    if (resEl) {
-      resEl.innerHTML = `Vas a mover <b>${escapeHtml(o.titulo)}</b> de <b>${escapeHtml(deLabel)}</b> a <b>${escapeHtml(aLabel)}</b>. Escribe un comentario del cambio:`;
-    }
-    const txtEl = document.getElementById("oferta-cambio-comentario");
-    if (txtEl) txtEl.value = "";
-    document.getElementById("modal-comentario-etapa")?.classList.remove("hidden");
-    setTimeout(() => txtEl?.focus(), 20);
-  }
-
-  function cerrarModalComentarioEtapaOferta(revertirSelect = true) {
-    document.getElementById("modal-comentario-etapa")?.classList.add("hidden");
-    if (revertirSelect && cambioEtapaOfertaPendiente?.origen === "drawer" && ofertaActual) {
-      document.getElementById("drawer-estado").value = normalizarEstadoOferta(ofertaActual.estado);
-    }
-    cambioEtapaOfertaPendiente = null;
-  }
-
-  async function confirmarCambioEtapaOferta() {
-    if (!cambioEtapaOfertaPendiente) return;
-    const txtEl = document.getElementById("oferta-cambio-comentario");
-    const comentario = txtEl?.value.trim() || "";
-    if (!comentario) {
-      mostrarAviso("Debes escribir un comentario para cambiar de etapa.", "error");
-      txtEl?.focus();
-      return;
-    }
-
-    const { id, deEstado, nuevoEstado, origen } = cambioEtapaOfertaPendiente;
-    const o = ofertas.find((x) => x.id === id);
-    if (!o) return cerrarModalComentarioEtapaOferta(false);
-
-    const btn = document.getElementById("btn-oferta-cambio-confirmar");
-    const textoOrig = btn ? btn.textContent : "";
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Guardando...";
     }
 
     const mismoResp = o.responsable_id || usuarioActualId || null;
@@ -902,103 +942,31 @@
     const historial = Array.isArray(o.historial_relevos) ? [...o.historial_relevos] : [];
     historial.push({
       fecha: ahoraIso,
-      de_estado: deEstado,
-      a_estado: nuevoEstado,
+      de_estado: estadoActualNorm,
+      a_estado: nuevoNorm,
       de_responsable_id: mismoResp,
       a_responsable_id: mismoResp,
-      nota: comentario,
+      nota: "",
       usuario_id: usuarioActualId || null,
     });
 
     try {
       await actualizarEstadoOfertaConFallback(id, {
-        estado: nuevoEstado,
+        estado: nuevoNorm,
         responsableId: mismoResp,
         historial,
         ahoraIso,
       });
-
-      const opId = o.oportunidad_id || obtenerOportunidadDeOferta(o)?.id || null;
-      if (opId) {
-        try {
-          const aLabel = ESTADOS[nuevoEstado]?.label || nuevoEstado;
-          await window.sb.from("crm_actividades").insert({
-            oportunidad_id: opId,
-            tipo: "nota",
-            titulo: `Pre-venta movió oferta a ${aLabel}`,
-            descripcion: comentario,
-            creado_por: usuarioActualId || null,
-          });
-        } catch (errAct) { /* no bloqueante */ }
-      }
-
-      cerrarModalComentarioEtapaOferta(false);
-      mostrarAviso(`Oferta movida a ${ESTADOS[nuevoEstado]?.label || nuevoEstado}`, "exito");
+      mostrarAviso(`Oferta movida a ${ESTADOS[nuevoNorm]?.label || nuevoNorm}`, "exito");
       await cargarDatos();
       if (origen === "drawer" && ofertaActual?.id === id) {
         abrirDrawer(id);
       }
     } catch (err) {
       manejarError(err, "No se pudo actualizar el estado de la oferta");
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = textoOrig;
+      if (origen === "drawer" && ofertaActual) {
+        document.getElementById("drawer-estado").value = estadoActualNorm;
       }
-    }
-  }
-
-  function cerrarModalRelevo(revertirSelect = true) {
-    document.getElementById("modal-relevo").classList.add("hidden");
-    if (revertirSelect && relevoPendiente?.origen === "drawer" && ofertaActual) {
-      document.getElementById("drawer-estado").value = normalizarEstadoOferta(ofertaActual.estado);
-    }
-    relevoPendiente = null;
-  }
-
-  async function confirmarRelevo() {
-    if (!relevoPendiente) return;
-    const { id, nuevoEstado, origen } = relevoPendiente;
-    const o = ofertas.find((x) => x.id === id);
-    if (!o) return cerrarModalRelevo(false);
-
-    const nuevoResp = document.getElementById("relevo-responsable").value || null;
-    const nota = document.getElementById("relevo-nota").value.trim() || null;
-
-    if (nuevoEstado === "enviado_comercial") {
-      cerrarModalRelevo(false);
-      await enviarOfertaAlComercial(id, nuevoResp, nota || "", { desdeDrawer: origen === "drawer" });
-      return;
-    }
-
-    const ahoraIso = new Date().toISOString();
-    const historial = Array.isArray(o.historial_relevos) ? [...o.historial_relevos] : [];
-    historial.push({
-      fecha: ahoraIso,
-      de_estado: normalizarEstadoOferta(o.estado),
-      a_estado: nuevoEstado,
-      de_responsable_id: o.responsable_id || null,
-      a_responsable_id: nuevoResp,
-      nota,
-      usuario_id: usuarioActualId || null,
-    });
-
-    try {
-      await actualizarEstadoOfertaConFallback(id, {
-        estado: nuevoEstado,
-        responsableId: nuevoResp,
-        historial,
-        ahoraIso,
-      });
-
-      cerrarModalRelevo(false);
-      mostrarAviso(`Oferta movida a ${ESTADOS[nuevoEstado]?.label || nuevoEstado}`, "exito");
-      await cargarDatos();
-      if (origen === "drawer" && ofertaActual?.id === id) {
-        abrirDrawer(id);
-      }
-    } catch (err) {
-      manejarError(err, "No se pudo registrar el relevo");
     }
   }
 
@@ -1236,6 +1204,127 @@
     }
   }
 
+  async function eliminarExcelOferta() {
+    if (!ofertaActual || !puedeEditarOfertas) return;
+    const { path, nombre } = obtenerExcelDeOferta(ofertaActual);
+    if (!path) return;
+    if (!confirm(`¿Eliminar el archivo Excel "${nombre}" de esta oferta?`)) return;
+    try {
+      if (typeof eliminarArchivoStorageSeguro === "function") await eliminarArchivoStorageSeguro(path, "documentos");
+      const adjActuales = Array.isArray(ofertaActual.adjuntos)
+        ? ofertaActual.adjuntos.filter((a) => !a || a.storage_path !== path)
+        : [];
+      const { error } = await window.sb
+        .from("crm_ofertas_preventa")
+        .update({
+          archivo_cotizacion_path: null,
+          archivo_cotizacion_nombre: null,
+          adjuntos: adjActuales,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", ofertaActual.id);
+      if (error) throw error;
+      ofertaActual.archivo_cotizacion_path = null;
+      ofertaActual.archivo_cotizacion_nombre = null;
+      ofertaActual.adjuntos = adjActuales;
+      pintarBloqueExcelOferta(ofertaActual);
+      pintarCamposValorOferta(ofertaActual);
+      pintarBannerEnvioComercial(ofertaActual);
+      renderAdjuntos();
+      mostrarAviso("Archivo Excel eliminado.", "info");
+      await cargarDatos();
+    } catch (err) {
+      manejarError(err, "No se pudo eliminar el Excel");
+    }
+  }
+
+  async function eliminarPdfOferta() {
+    if (!ofertaActual || !puedeEditarOfertas) return;
+    const { path, nombre } = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(ofertaActual) : { path: null, nombre: null };
+    if (!path) return;
+    if (!confirm(`¿Eliminar el PDF "${nombre}" de esta oferta?`)) return;
+    try {
+      if (typeof eliminarArchivoStorageSeguro === "function") await eliminarArchivoStorageSeguro(path, "documentos");
+      const adjActuales = Array.isArray(ofertaActual.adjuntos)
+        ? ofertaActual.adjuntos.filter((a) => a && a.storage_path !== path && a.tipo !== "oferta_pdf")
+        : [];
+      const { error } = await window.sb
+        .from("crm_ofertas_preventa")
+        .update({ adjuntos: adjActuales, updated_at: new Date().toISOString() })
+        .eq("id", ofertaActual.id);
+      if (error) throw error;
+      ofertaActual.adjuntos = adjActuales;
+      pintarBloquePdfOferta(ofertaActual);
+      pintarCamposValorOferta(ofertaActual);
+      pintarBannerEnvioComercial(ofertaActual);
+      mostrarAviso("PDF eliminado.", "info");
+      await cargarDatos();
+    } catch (err) {
+      manejarError(err, "No se pudo eliminar el PDF");
+    }
+  }
+
+  async function descargarArchivoStorageOferta(path, nombre = "archivo") {
+    if (!path) return;
+    try {
+      const { data, error } = await window.sb.storage.from("documentos").createSignedUrl(path, 120);
+      if (!error && data?.signedUrl) {
+        window.open(data.signedUrl, "_blank", "noopener");
+        return;
+      }
+      const { data: blob, error: errDl } = await window.sb.storage.from("documentos").download(path);
+      if (errDl) throw errDl;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nombre;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      manejarError(err, "No se pudo abrir el archivo");
+    }
+  }
+
+  async function subirArchivosMultiplesOferta(files, tipoAdjunto = "adjunto_archivo") {
+    if (!ofertaActual || !files?.length || !puedeEditarOfertas) return;
+    const carpeta = tipoAdjunto === "doc_cierre" ? "cierre" : "adjuntos";
+    const adjActuales = Array.isArray(ofertaActual.adjuntos) ? [...ofertaActual.adjuntos] : [];
+    let subidos = 0;
+    try {
+      for (const file of files) {
+        const cleanName = file.name.replace(/[^\w.\-]+/g, "_");
+        const storagePath = `ofertas/${ofertaActual.id}/${carpeta}/${Date.now()}_${cleanName}`;
+        const { error: errUp } = await window.sb.storage.from("documentos").upload(storagePath, file, { upsert: true });
+        if (errUp) continue;
+        adjActuales.push({
+          id: Date.now() + Math.floor(Math.random() * 1000),
+          tipo: tipoAdjunto,
+          nombre: file.name,
+          storage_path: storagePath,
+          subido_por: usuarioActualId || null,
+          subido_por_nombre: profile?.nombre_completo || "",
+          uploaded_at: new Date().toISOString(),
+        });
+        subidos++;
+      }
+      if (!subidos) return mostrarAviso("No se pudieron subir los archivos.", "error");
+      const { error: errDb } = await window.sb
+        .from("crm_ofertas_preventa")
+        .update({ adjuntos: adjActuales, updated_at: new Date().toISOString() })
+        .eq("id", ofertaActual.id);
+      if (errDb) throw errDb;
+      ofertaActual.adjuntos = adjActuales;
+      renderAdjuntos();
+      renderDocsCierreOferta();
+      mostrarAviso(`${subidos} archivo(s) cargado(s).`, "exito");
+      await cargarDatos();
+    } catch (err) {
+      manejarError(err, "No se pudieron guardar los archivos");
+    }
+  }
+
   async function descargarPdfOferta(ofertaObj = ofertaActual) {
     if (!ofertaObj) return;
     const { path, nombre } = typeof obtenerPdfDeOferta === "function" ? obtenerPdfDeOferta(ofertaObj) : { path: null, nombre: null };
@@ -1325,9 +1414,14 @@
     document.getElementById("puente-empresa").value = document.getElementById("drawer-empresa").value || ofertaActual.empresa_id || "";
     const valorActual = valorMoneda(document.getElementById("drawer-valor")) || Number(ofertaActual.valor_estimado || 0);
     establecerValorMoneda(document.getElementById("puente-valor"), valorActual);
-    document.getElementById("puente-trm").value = document.getElementById("oferta-trm")?.value || ofertaActual.trm_oferta || "";
     document.getElementById("puente-tipo-contrato").value = "aiu";
     document.getElementById("puente-categoria").value = "Instalación / Proyecto";
+
+    const docsCierreExistentes = typeof obtenerDocsCierreDeOferta === "function" ? obtenerDocsCierreDeOferta(ofertaActual) : [];
+    const listaEl = document.getElementById("puente-docs-lista");
+    if (listaEl && docsCierreExistentes.length) {
+      listaEl.textContent = `Incluye ${docsCierreExistentes.length} documento(s) de cierre ya cargados: ${docsCierreExistentes.map((d) => d.nombre).join(", ")}`;
+    }
 
     const banner = document.getElementById("puente-oferta-banner");
     const { path, nombre } = obtenerExcelDeOferta(ofertaActual);
@@ -1384,8 +1478,6 @@
       const clienteId = document.getElementById("puente-cliente").value || null;
       const empresaId = document.getElementById("puente-empresa").value || null;
       const valorBase = valorMoneda(document.getElementById("puente-valor"));
-      const trmRaw = document.getElementById("puente-trm").value.trim();
-      const trmVal = trmRaw === "" ? null : Number(trmRaw);
       const tipoContrato = document.getElementById("puente-tipo-contrato").value || "aiu";
       const categoria = document.getElementById("puente-categoria").value || "Instalación / Proyecto";
       const hoyLocal = typeof fechaLocalISO === "function" ? fechaLocalISO() : new Date().toISOString().slice(0, 10);
@@ -1480,23 +1572,16 @@
         }
       }
 
-      if (trmVal && Number.isFinite(trmVal)) {
-        try {
-          const { error: errTrm } = await window.sb.from("proyectos").update({ trm_cotizacion: trmVal }).eq("id", proyectoId);
-          if (errTrm && errTrm.code !== "42703" && errTrm.code !== "PGRST204" && !/trm_cotizacion|column/i.test(String(errTrm.message || ""))) {
-            console.warn("No se pudo guardar la TRM de cotización del proyecto:", errTrm);
-          }
-        } catch (eTrm) { /* silencioso si la columna aún no está migrada */ }
-      }
-
-      // 2. Vincular proyecto en la oferta Pre-venta (defensivo si columna proyecto_id aún no está migrada) y en oportunidad CRM
+      // 2. Vincular proyecto y marcar oferta como ganada
       try {
         await window.sb
           .from("crm_ofertas_preventa")
-          .update({ proyecto_id: proyectoId, updated_at: new Date().toISOString() })
+          .update({ proyecto_id: proyectoId, estado: "ganada", updated_at: new Date().toISOString() })
           .eq("id", ofertaActual.id);
       } catch (eOfProy) {
-        /* silencioso si la columna proyecto_id aún no está migrada */
+        try {
+          await window.sb.from("crm_ofertas_preventa").update({ proyecto_id: proyectoId }).eq("id", ofertaActual.id);
+        } catch (eFallback) { /* silencioso */ }
       }
 
       if (ofertaActual.oportunidad_id) {
@@ -1544,16 +1629,40 @@
         }
       }
 
-      // 5. Notificación a proyectos/directivos
+      const docsCierrePrevios = typeof obtenerDocsCierreDeOferta === "function" ? obtenerDocsCierreDeOferta(ofertaActual) : [];
+      for (const docC of docsCierrePrevios) {
+        try {
+          const urlDoc = window.sb.storage.from("documentos").getPublicUrl(docC.storage_path).data.publicUrl;
+          await window.sb.from("documentos").insert({
+            proyecto_id: proyectoId,
+            categoria: "otro",
+            nombre_archivo: docC.nombre || "Documento de cierre",
+            url: urlDoc,
+            subido_por: docC.subido_por || usuarioActualId || null,
+          });
+        } catch (eDocPrev) { /* no bloqueante */ }
+      }
+
+      // 5. Notificación a Director de Proyectos, Directivos y Pre-venta
       if (typeof window.PCT_NOTIFICAR === "function") {
         await window.PCT_NOTIFICAR({
           tipo: "nuevo_proyecto",
           titulo: `Nuevo proyecto creado: ${nombre}`,
-          mensaje: `Enviado desde Ofertas Pre-venta${itemsImportados ? ` con ${itemsImportados} filas importadas` : ""}.`,
+          mensaje: `Enviado desde Ofertas Pre-venta${itemsImportados ? ` con ${itemsImportados} filas importadas` : ""}. Pendiente asignación de coordinador.`,
           url: `proyecto-detalle.html?id=${proyectoId}`,
-          rol_destino: ["super_usuario", "directivo", "proyectos"],
+          rol_destino: ["director_proyectos", "super_usuario", "directivo"],
           proyecto_id: proyectoId,
         });
+        if (ofertaActual.responsable_id && ofertaActual.responsable_id !== usuarioActualId) {
+          await window.PCT_NOTIFICAR({
+            tipo: "nuevo_proyecto",
+            titulo: `Proyecto creado desde tu oferta: ${nombre}`,
+            mensaje: `La oferta ganada se convirtió en proyecto operativo.`,
+            url: `proyecto-detalle.html?id=${proyectoId}`,
+            usuario_destino: ofertaActual.responsable_id,
+            proyecto_id: proyectoId,
+          });
+        }
       }
 
       cerrarModalPuenteOferta();
@@ -1676,20 +1785,21 @@
 
     const btnTablero = document.getElementById("btn-vista-tablero");
     const btnLista = document.getElementById("btn-vista-lista");
-    btnTablero?.addEventListener("click", () => {
-      vistaActual = "tablero";
-      localStorage.setItem("pctronic_ofertas_vista", "tablero");
-      btnTablero.className = "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold bg-primary text-white transition-colors";
-      btnLista.className = "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold text-gray-600 hover:text-gray-900 transition-colors";
+    const btnGanadas = document.getElementById("btn-vista-ganadas");
+    const activarTabVista = (vista) => {
+      vistaActual = vista;
+      localStorage.setItem("pctronic_ofertas_vista", vista);
+      const clsAct = "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold bg-primary text-white transition-colors";
+      const clsInact = "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold text-gray-600 hover:text-gray-900 transition-colors";
+      if (btnTablero) btnTablero.className = vista === "tablero" ? clsAct : clsInact;
+      if (btnLista) btnLista.className = vista === "lista" ? clsAct : clsInact;
+      if (btnGanadas) btnGanadas.className = vista === "ganadas" ? clsAct : clsInact;
       render();
-    });
-    btnLista?.addEventListener("click", () => {
-      vistaActual = "lista";
-      localStorage.setItem("pctronic_ofertas_vista", "lista");
-      btnLista.className = "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold bg-primary text-white transition-colors";
-      btnTablero.className = "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold text-gray-600 hover:text-gray-900 transition-colors";
-      render();
-    });
+    };
+    if (["tablero", "lista", "ganadas"].includes(vistaActual)) activarTabVista(vistaActual);
+    btnTablero?.addEventListener("click", () => activarTabVista("tablero"));
+    btnLista?.addEventListener("click", () => activarTabVista("lista"));
+    btnGanadas?.addEventListener("click", () => activarTabVista("ganadas"));
 
     document.getElementById("filtro-busqueda")?.addEventListener("input", render);
     document.getElementById("filtro-prioridad")?.addEventListener("change", render);
@@ -1722,12 +1832,12 @@
     });
     vistaTablero?.addEventListener("drop", (e) => {
       const col = e.target.closest(".kanban-col");
-      if (!col) return;
+      if (!col || !puedeEditarOfertas) return;
       e.preventDefault();
       col.classList.remove("ring-2", "ring-primary");
       const id = e.dataTransfer.getData("text/plain") || arrastrandoId;
       const nuevoEstado = col.dataset.estado;
-      if (id && nuevoEstado) abrirModalRelevo(id, nuevoEstado, "kanban");
+      if (id && nuevoEstado) cambiarEstadoOferta(id, nuevoEstado, "kanban");
     });
 
     // Acciones rápidas en tarjetas Kanban
@@ -1738,7 +1848,7 @@
       const { action, ofertaId } = btn.dataset;
       if (action === "duplicar") duplicarOferta(ofertaId);
       else if (action === "seguimiento") registrarSeguimiento(ofertaId);
-      else if (action === "finalizar") abrirModalRelevo(ofertaId, "finalizado", "kanban");
+      else if (action === "finalizar") cambiarEstadoOferta(ofertaId, "finalizado", "kanban");
       else if (action === "enviar-comercial") {
         const of = ofertas.find((x) => x.id === ofertaId);
         if (of) enviarOfertaAlComercial(ofertaId, obtenerComercialSugerido(of), "", { desdeDrawer: false });
@@ -1769,6 +1879,7 @@
     document.getElementById("btn-drawer-eliminar")?.addEventListener("click", eliminarOferta);
     document.getElementById("btn-oferta-enviar-proyecto")?.addEventListener("click", abrirModalPuenteOferta);
     document.getElementById("btn-oferta-excel-descargar")?.addEventListener("click", () => descargarExcelOferta(ofertaActual));
+    document.getElementById("btn-oferta-excel-eliminar")?.addEventListener("click", eliminarExcelOferta);
     document.getElementById("btn-enviar-comercial")?.addEventListener("click", async () => {
       if (!ofertaActual) return;
       const btn = document.getElementById("btn-enviar-comercial");
@@ -1776,21 +1887,6 @@
       if (btn) btn.disabled = true;
       try {
         await enviarOfertaAlComercial(ofertaActual.id, comercialId, "", { desdeDrawer: true });
-      } finally {
-        if (btn) btn.disabled = false;
-      }
-    });
-    document.getElementById("btn-envio-comercial-cerrar")?.addEventListener("click", () => cerrarModalEnviarComercial(true));
-    document.getElementById("btn-envio-comercial-cancelar")?.addEventListener("click", () => cerrarModalEnviarComercial(true));
-    document.getElementById("btn-envio-comercial-confirmar")?.addEventListener("click", async () => {
-      if (!envioComercialPendiente) return;
-      const btn = document.getElementById("btn-envio-comercial-confirmar");
-      const { id, origen } = envioComercialPendiente;
-      const comercialId = document.getElementById("envio-comercial-destino")?.value || null;
-      const nota = document.getElementById("envio-comercial-nota")?.value.trim() || "";
-      if (btn) btn.disabled = true;
-      try {
-        await enviarOfertaAlComercial(id, comercialId, nota, { desdeDrawer: origen === "drawer" });
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -1810,6 +1906,14 @@
       if (pdf?.path && typeof abrirVisorPdfStorage === "function") abrirVisorPdfStorage(pdf);
     });
     document.getElementById("btn-oferta-pdf-descargar")?.addEventListener("click", () => descargarPdfOferta(ofertaActual));
+    document.getElementById("btn-oferta-pdf-eliminar")?.addEventListener("click", eliminarPdfOferta);
+    document.getElementById("btn-calcular-iva-oferta")?.addEventListener("click", async () => {
+      const params = typeof window.PCT_OBTENER_PARAMETROS === "function" ? await window.PCT_OBTENER_PARAMETROS() : { iva_pct: 19 };
+      const antes = valorMoneda(document.getElementById("drawer-valor-antes"));
+      if (antes <= 0) return mostrarAviso("Ingresa primero el valor antes de impuestos.", "info");
+      const conIva = Math.round(antes * (1 + Number(params.iva_pct ?? 19) / 100));
+      establecerValorMoneda(document.getElementById("drawer-valor-con"), conIva);
+    });
 
     // Modal Puente de Cierre Ganado -> Nuevo Proyecto
     document.getElementById("btn-puente-cerrar")?.addEventListener("click", cerrarModalPuenteOferta);
@@ -1840,12 +1944,9 @@
 
     document.getElementById("drawer-estado")?.addEventListener("change", (e) => {
       if (ofertaActual && e.target.value !== normalizarEstadoOferta(ofertaActual.estado)) {
-        abrirModalRelevo(ofertaActual.id, e.target.value, "drawer");
+        cambiarEstadoOferta(ofertaActual.id, e.target.value, "drawer");
       }
     });
-    document.getElementById("btn-oferta-cambio-cerrar")?.addEventListener("click", () => cerrarModalComentarioEtapaOferta(true));
-    document.getElementById("btn-oferta-cambio-cancelar")?.addEventListener("click", () => cerrarModalComentarioEtapaOferta(true));
-    document.getElementById("btn-oferta-cambio-confirmar")?.addEventListener("click", confirmarCambioEtapaOferta);
 
     // Subtareas
     document.getElementById("btn-agregar-subtarea")?.addEventListener("click", () => {
@@ -1871,7 +1972,17 @@
       renderSubtareas();
     });
 
-    // Adjuntos
+    // Adjuntos y Documentos de Cierre
+    document.getElementById("nuevo-adj-archivo")?.addEventListener("change", (e) => {
+      const files = [...(e.target.files || [])];
+      e.target.value = "";
+      if (files.length) subirArchivosMultiplesOferta(files, "adjunto_archivo");
+    });
+    document.getElementById("oferta-docs-cierre-input")?.addEventListener("change", (e) => {
+      const files = [...(e.target.files || [])];
+      e.target.value = "";
+      if (files.length) subirArchivosMultiplesOferta(files, "doc_cierre");
+    });
     document.getElementById("btn-agregar-adjunto")?.addEventListener("click", () => {
       if (!ofertaActual) return;
       const nom = document.getElementById("nuevo-adj-nombre").value.trim();
@@ -1885,17 +1996,45 @@
       document.getElementById("nuevo-adj-url").value = "";
       renderAdjuntos();
     });
-    document.getElementById("drawer-adjuntos-lista")?.addEventListener("click", (e) => {
+    document.getElementById("drawer-adjuntos-lista")?.addEventListener("click", async (e) => {
+      const btnDl = e.target.closest("[data-adj-dl]");
+      if (btnDl && ofertaActual) {
+        const item = ofertaActual.adjuntos?.[Number(btnDl.dataset.adjDl)];
+        if (item?.storage_path) await descargarArchivoStorageOferta(item.storage_path, item.nombre);
+        return;
+      }
       const btn = e.target.closest("[data-adj-del]");
-      if (!btn || !ofertaActual) return;
-      ofertaActual.adjuntos.splice(Number(btn.dataset.adjDel), 1);
+      if (!btn || !ofertaActual || !puedeEditarOfertas) return;
+      const idx = Number(btn.dataset.adjDel);
+      const item = ofertaActual.adjuntos?.[idx];
+      if (item?.storage_path && typeof eliminarArchivoStorageSeguro === "function") {
+        await eliminarArchivoStorageSeguro(item.storage_path, "documentos");
+      }
+      ofertaActual.adjuntos.splice(idx, 1);
       renderAdjuntos();
     });
-
-    // Modal Relevo
-    document.getElementById("btn-relevo-cerrar")?.addEventListener("click", () => cerrarModalRelevo(true));
-    document.getElementById("btn-relevo-cancelar")?.addEventListener("click", () => cerrarModalRelevo(true));
-    document.getElementById("btn-relevo-confirmar")?.addEventListener("click", confirmarRelevo);
+    document.getElementById("oferta-docs-cierre-lista")?.addEventListener("click", async (e) => {
+      const btnDl = e.target.closest("[data-doc-cierre-dl]");
+      if (btnDl && ofertaActual) {
+        const item = ofertaActual.adjuntos?.[Number(btnDl.dataset.docCierreDl)];
+        if (item?.storage_path) await descargarArchivoStorageOferta(item.storage_path, item.nombre);
+        return;
+      }
+      const btnDel = e.target.closest("[data-doc-cierre-del]");
+      if (!btnDel || !ofertaActual || !puedeEditarOfertas) return;
+      const idx = Number(btnDel.dataset.docCierreDel);
+      const item = ofertaActual.adjuntos?.[idx];
+      if (item?.storage_path && typeof eliminarArchivoStorageSeguro === "function") {
+        await eliminarArchivoStorageSeguro(item.storage_path, "documentos");
+      }
+      ofertaActual.adjuntos.splice(idx, 1);
+      await window.sb
+        .from("crm_ofertas_preventa")
+        .update({ adjuntos: ofertaActual.adjuntos, updated_at: new Date().toISOString() })
+        .eq("id", ofertaActual.id);
+      renderDocsCierreOferta();
+      await cargarDatos();
+    });
 
     // Modal Nueva Oferta
     const modalNuevo = document.getElementById("modal-nuevo");

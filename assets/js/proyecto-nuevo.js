@@ -5,11 +5,9 @@
 (async () => {
   const { session } = await window.pctronicReady;
 
-  // Crear proyectos es exclusivo del super usuario. La base de datos también lo
-  // exige (política RLS); aquí validamos primero para no mostrar un formulario
-  // que no podría guardar.
-  if (!window.PCT_ROL_INFO?.esSuperUsuario) {
-    mostrarAviso("Solo un administrador puede crear proyectos nuevos.", "error");
+  // Crear proyectos lo gestiona Super Usuario y Director de Proyectos.
+  if (!window.PCT_ROL_INFO?.puedeCrearProyectos) {
+    mostrarAviso("Solo el Super Usuario o Director de Proyectos puede crear proyectos nuevos.", "error");
     window.location.href = "proyectos.html";
     return;
   }
@@ -24,8 +22,17 @@
   }
   PCT.llenarFormInicio(form, null);
 
-  // Datos importados del Excel (se guardan al crear el proyecto)
+  // Datos importados del Excel y documentos iniciales (se guardan al crear el proyecto)
   let importado = { items: [], tarifas: [] };
+  const docsInicialesInput = document.getElementById("nuevo-proy-docs");
+  const docsInicialesLista = document.getElementById("nuevo-proy-docs-lista");
+  docsInicialesInput?.addEventListener("change", () => {
+    const files = Array.from(docsInicialesInput.files || []);
+    if (!docsInicialesLista) return;
+    docsInicialesLista.innerHTML = files.length
+      ? files.map((f) => `<div class="flex items-center gap-1.5 text-emerald-700"><span class="material-symbols-outlined text-[14px]">attach_file</span> ${escapeHtml(f.name)} (${Math.round(f.size / 1024)} KB)</div>`).join("")
+      : "";
+  });
 
   // --------------------------------------------------------------------
   // Plantilla e importación
@@ -172,6 +179,24 @@
       if (errTarifas) throw errTarifas;
 
       if (importado.items.length) await PCT.insertarItems(proyecto.id, importado.items);
+
+      const docsFiles = Array.from(docsInicialesInput?.files || []);
+      const categoriaDocs = document.getElementById("nuevo-proy-docs-categoria")?.value || "orden_compra";
+      for (const file of docsFiles) {
+        const cleanName = file.name.replace(/[^a-zA-Z0-9._-]+/g, "_");
+        const ruta = `${proyecto.id}/cierre/${Date.now()}_${cleanName}`;
+        const { error: upErr } = await window.sb.storage.from("documentos").upload(ruta, file, { upsert: true });
+        if (!upErr) {
+          const { data: urlData } = window.sb.storage.from("documentos").getPublicUrl(ruta);
+          await window.sb.from("documentos").insert({
+            proyecto_id: proyecto.id,
+            categoria: categoriaDocs,
+            nombre_archivo: file.name,
+            url: urlData?.publicUrl || ruta,
+            subido_por: session.user.id,
+          });
+        }
+      }
 
       mostrarAviso("Proyecto creado.", "exito");
       window.location.href = `proyecto-detalle.html?id=${proyecto.id}&tab=cotizacion`;

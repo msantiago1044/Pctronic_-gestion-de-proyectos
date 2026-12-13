@@ -380,6 +380,27 @@ function obtenerValoresOferta(o) {
   return { antesImpuestos: 0, conImpuestos: 0, definido: false };
 }
 
+function obtenerDocsCierreDeOferta(o) {
+  if (!o || !Array.isArray(o.adjuntos)) return [];
+  return o.adjuntos.filter((a) => a && a.tipo === "doc_cierre" && a.storage_path);
+}
+
+function obtenerAdjuntosComplementarios(o) {
+  if (!o || !Array.isArray(o.adjuntos)) return [];
+  return o.adjuntos.filter(
+    (a) => a && (a.tipo === "adjunto_archivo" || (!a.tipo && (a.url || a.storage_path)))
+  );
+}
+
+async function eliminarArchivoStorageSeguro(path, bucket = "documentos") {
+  if (!path || !window.sb) return;
+  try {
+    await window.sb.storage.from(bucket).remove([path]);
+  } catch (e) {
+    console.warn("No se pudo eliminar el archivo de Storage:", e);
+  }
+}
+
 async function abrirVisorPdfStorage({ path, nombre = "Oferta.pdf", bucket = "documentos" } = {}) {
   if (!path || !window.sb) return;
   try {
@@ -470,6 +491,9 @@ if (typeof module !== "undefined" && module.exports) {
     leerValorCategoriaProveedor,
     obtenerPdfDeOferta,
     obtenerValoresOferta,
+    obtenerDocsCierreDeOferta,
+    obtenerAdjuntosComplementarios,
+    eliminarArchivoStorageSeguro,
     abrirVisorPdfStorage,
   };
 }

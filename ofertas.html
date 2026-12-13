@@ -48,9 +48,14 @@
               class="flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold text-gray-600 hover:text-gray-900 transition-colors">
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">format_list_bulleted</span> Lista
             </button>
+            <button id="btn-vista-ganadas" type="button"
+              class="flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold text-gray-600 hover:text-gray-900 transition-colors">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span> Ganadas
+              <span id="badge-ganadas-count" class="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">0</span>
+            </button>
           </div>
         </div>
-        <p class="text-xs text-gray-500 mt-1">Levantamiento técnico, elaboración de ofertas y relevos entre Comercial y Pre-venta</p>
+        <p class="text-xs text-gray-500 mt-1">Levantamiento técnico, elaboración de ofertas y flujo con Comercial</p>
       </div>
 
       <button id="btn-nueva-oferta" type="button"
@@ -178,6 +183,14 @@
         <tbody id="lista-tbody" class="divide-y divide-gray-100"></tbody>
       </table>
     </div>
+
+    <!-- VISTA 3: GANADAS -->
+    <div id="vista-ganadas" class="hidden space-y-4">
+      <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
+        <strong>Ofertas Ganadas:</strong> aquí aparecen las ofertas cerradas como ganadas para que Pre-venta y Comercial puedan cargar el Excel de costos, orden de compra, contrato y documentación del proyecto.
+      </div>
+      <div id="ganadas-grid" class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"></div>
+    </div>
   </main>
 </div>
 
@@ -224,7 +237,7 @@
             <span id="drawer-envio-comercial-badge" class="hidden rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Enviado</span>
           </p>
           <p id="drawer-envio-comercial-info" class="text-[11px] text-indigo-800 mt-0.5">
-            Cotización finalizada con Excel cargado. Ya puedes enviarla al comercial responsable.
+            Cotización finalizada con archivo cargado. Ya puedes enviarla al comercial responsable.
           </p>
         </div>
       </div>
@@ -275,10 +288,14 @@
           </p>
           <p id="oferta-excel-estado" class="text-[11px] text-blue-800 mt-0.5">Sin archivo Excel adjunto todavía.</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <button id="btn-oferta-excel-descargar" type="button"
             class="hidden items-center gap-1 rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-blue-50">
             <span class="material-symbols-outlined text-[15px]" aria-hidden="true">download</span> Descargar
+          </button>
+          <button id="btn-oferta-excel-eliminar" type="button"
+            class="hidden items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span> Eliminar
           </button>
           <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 shadow-sm">
             <span class="material-symbols-outlined text-[15px]" aria-hidden="true">upload_file</span>
@@ -316,6 +333,10 @@
             class="hidden items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">
             <span class="material-symbols-outlined text-[15px]" aria-hidden="true">download</span> Descargar
           </button>
+          <button id="btn-oferta-pdf-eliminar" type="button"
+            class="hidden items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-100">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span> Eliminar
+          </button>
           <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 shadow-sm">
             <span class="material-symbols-outlined text-[15px]" aria-hidden="true">upload_file</span>
             <span id="oferta-pdf-btn-lbl">Subir PDF</span>
@@ -333,6 +354,7 @@
           <option value="en_proceso">2. En proceso</option>
           <option value="finalizado">3. Finalizado</option>
           <option value="enviado_comercial">4. Enviado al Comercial</option>
+          <option value="ganada">5. Oferta Ganada</option>
         </select>
       </div>
       <div>
@@ -375,9 +397,13 @@
         <label for="drawer-valor-antes" class="block font-medium text-gray-500 mb-1">Valor de oferta antes de impuestos (COP)</label>
         <input id="drawer-valor-antes" type="text" inputmode="decimal" placeholder="0"
           class="input-moneda w-full rounded-lg border-gray-300 text-xs font-semibold focus:border-primary focus:ring-primary" />
+        <p class="mt-0.5 text-[10px] text-gray-400">Incluye A+I+U si aplica.</p>
       </div>
       <div id="drawer-valor-con-wrap" class="hidden">
-        <label for="drawer-valor-con" class="block font-medium text-gray-500 mb-1">Valor de oferta con impuestos incluidos (COP)</label>
+        <div class="flex items-center justify-between gap-1 mb-1">
+          <label for="drawer-valor-con" class="block font-medium text-gray-500">Valor con impuestos incluidos (COP)</label>
+          <button id="btn-calcular-iva-oferta" type="button" class="text-[10px] font-semibold text-primary hover:underline">+IVA</button>
+        </div>
         <input id="drawer-valor-con" type="text" inputmode="decimal" placeholder="0"
           class="input-moneda w-full rounded-lg border-gray-300 text-xs font-semibold focus:border-primary focus:ring-primary" />
       </div>
@@ -415,9 +441,36 @@
       </div>
     </div>
 
-    <!-- Adjuntos (Enlaces) -->
+    <!-- Documentación de Cierre (Oferta Ganada) -->
+    <div id="drawer-docs-cierre-wrap" class="hidden rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p class="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[17px] text-emerald-600" aria-hidden="true">folder_zip</span>
+            Documentación de Cierre / Proyecto (Oferta Ganada)
+          </p>
+          <p class="text-[11px] text-emerald-800 mt-0.5">
+            Sube aquí múltiples archivos (orden de compra, contrato, pólizas, anexos, Excel de costos). Compartido entre Pre-venta y Comercial.
+          </p>
+        </div>
+        <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 shadow-sm">
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">upload_file</span>
+          Subir archivos
+          <input id="oferta-docs-cierre-input" type="file" multiple class="sr-only" />
+        </label>
+      </div>
+      <div id="oferta-docs-cierre-lista" class="space-y-1.5"></div>
+    </div>
+
+    <!-- Adjuntos y Enlaces Complementarios -->
     <div class="border-t border-gray-100 pt-4 space-y-2.5">
-      <h3 class="text-xs font-bold uppercase tracking-wider text-gray-700">Adjuntos y Enlaces (Drive / Planos)</h3>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-gray-700">Adjuntos Complementarios y Enlaces</h3>
+        <label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-gray-700 hover:bg-gray-50">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">attach_file</span> Adjuntar archivos
+          <input id="nuevo-adj-archivo" type="file" multiple class="sr-only" />
+        </label>
+      </div>
       <div id="drawer-adjuntos-lista" class="space-y-1.5"></div>
       <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
         <input id="nuevo-adj-nombre" type="text" placeholder="Nombre (ej. Planos)" class="sm:col-span-2 rounded-lg border-gray-300 text-xs py-1.5 px-2.5" />
@@ -425,12 +478,6 @@
         <button id="btn-agregar-adjunto" type="button"
           class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50">Vincular</button>
       </div>
-    </div>
-
-    <!-- Historial de Relevos -->
-    <div class="border-t border-gray-100 pt-4 space-y-2.5">
-      <h3 class="text-xs font-bold uppercase tracking-wider text-gray-700">Historial de Relevos</h3>
-      <div id="drawer-relevos-lista" class="space-y-2"></div>
     </div>
   </div>
 
@@ -504,88 +551,6 @@
   </div>
 </div>
 
-<!-- MODAL COMENTARIO OBLIGATORIO AL CAMBIAR ETAPA (OFERTAS PRE-VENTA) -->
-<div id="modal-comentario-etapa" role="dialog" aria-modal="true" aria-labelledby="modal-oferta-cambio-titulo" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm">
-  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
-    <div class="flex items-center justify-between border-b border-gray-100 pb-3">
-      <h2 id="modal-oferta-cambio-titulo" class="text-base font-bold text-gray-900">Comentario de cambio de etapa</h2>
-      <button id="btn-oferta-cambio-cerrar" type="button" aria-label="Cerrar" class="text-gray-500 hover:text-gray-600">
-        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
-      </button>
-    </div>
-    <p id="oferta-cambio-resumen" class="text-xs text-gray-600"></p>
-    <div class="text-xs">
-      <label for="oferta-cambio-comentario" class="block font-medium text-gray-700 mb-1">Comentario *</label>
-      <textarea id="oferta-cambio-comentario" rows="3" placeholder="Escribe el comentario del cambio de etapa..."
-        class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary"></textarea>
-    </div>
-    <div class="flex justify-end gap-2 pt-3 border-t border-gray-100">
-      <button id="btn-oferta-cambio-cancelar" type="button" class="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Cancelar</button>
-      <button id="btn-oferta-cambio-confirmar" type="button" class="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Confirmar Cambio</button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL RELEVO AL CAMBIAR ETAPA -->
-<div id="modal-relevo" role="dialog" aria-modal="true" aria-labelledby="modal-relevo-titulo" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm">
-  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
-    <div class="flex items-center justify-between border-b border-gray-100 pb-3">
-      <h2 id="modal-relevo-titulo" class="text-base font-bold text-gray-900">Confirmar Relevo de Etapa</h2>
-      <button id="btn-relevo-cerrar" type="button" aria-label="Cerrar" class="text-gray-500 hover:text-gray-600">
-        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
-      </button>
-    </div>
-    <p id="relevo-resumen" class="text-xs text-gray-600"></p>
-    <div class="space-y-3 text-xs">
-      <div>
-        <label class="block font-medium text-gray-700 mb-1">Nuevo Responsable *</label>
-        <select id="relevo-responsable" class="w-full rounded-lg border-gray-300 text-xs"></select>
-      </div>
-      <div>
-        <label class="block font-medium text-gray-700 mb-1">Nota del relevo (opcional)</label>
-        <textarea id="relevo-nota" rows="2" placeholder="Ej. Levantamiento completo, pasa a diseño de oferta..."
-          class="w-full rounded-lg border-gray-300 text-xs"></textarea>
-      </div>
-    </div>
-    <div class="flex justify-end gap-2 pt-3 border-t border-gray-100">
-      <button id="btn-relevo-cancelar" type="button" class="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Cancelar</button>
-      <button id="btn-relevo-confirmar" type="button" class="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Confirmar Relevo</button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL ENVIAR AL COMERCIAL -->
-<div id="modal-enviar-comercial" role="dialog" aria-modal="true" aria-labelledby="modal-envio-comercial-titulo" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm">
-  <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
-    <div class="flex items-center justify-between border-b border-gray-100 pb-3">
-      <h2 id="modal-envio-comercial-titulo" class="text-base font-bold text-gray-900 flex items-center gap-2">
-        <span class="material-symbols-outlined text-indigo-600" aria-hidden="true">send</span> Enviar Oferta al Comercial
-      </h2>
-      <button id="btn-envio-comercial-cerrar" type="button" aria-label="Cerrar" class="text-gray-500 hover:text-gray-600">
-        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
-      </button>
-    </div>
-    <p id="envio-comercial-resumen" class="text-xs text-gray-600"></p>
-    <div class="space-y-3 text-xs">
-      <div>
-        <label for="envio-comercial-destino" class="block font-medium text-gray-700 mb-1">Comercial destinatario</label>
-        <select id="envio-comercial-destino" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary"></select>
-      </div>
-      <div>
-        <label for="envio-comercial-nota" class="block font-medium text-gray-700 mb-1">Nota para el comercial (opcional)</label>
-        <textarea id="envio-comercial-nota" rows="2" placeholder="Ej. Cotización revisada y lista para presentar al cliente..."
-          class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary"></textarea>
-      </div>
-    </div>
-    <div class="flex justify-end gap-2 pt-3 border-t border-gray-100">
-      <button id="btn-envio-comercial-cancelar" type="button" class="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Cancelar</button>
-      <button id="btn-envio-comercial-confirmar" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700">
-        <span class="material-symbols-outlined text-[15px]" aria-hidden="true">send</span> Enviar al Comercial
-      </button>
-    </div>
-  </div>
-</div>
-
 <!-- MODAL PUENTE DE CIERRE GANADO → NUEVO PROYECTO -->
 <div id="modal-puente-proyecto" role="dialog" aria-modal="true" aria-labelledby="modal-puente-titulo"
   class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
@@ -624,11 +589,6 @@
           <label for="puente-valor" class="block font-semibold text-gray-700 mb-1">Valor estimado sin IVA (COP)</label>
           <input id="puente-valor" type="text" inputmode="decimal" placeholder="0"
             class="input-moneda w-full rounded-lg border-gray-300 text-xs font-semibold focus:border-primary focus:ring-primary" />
-        </div>
-        <div>
-          <label for="puente-trm" class="block font-semibold text-gray-700 mb-1">TRM de cotización (opcional)</label>
-          <input id="puente-trm" type="number" step="0.01" min="0" placeholder="Ej. 4200"
-            class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
         </div>
         <div>
           <label for="puente-tipo-contrato" class="block font-semibold text-gray-700 mb-1">Tipo de contrato</label>

@@ -6,6 +6,19 @@
 // ============================================================================
 (async () => {
   const { session } = await window.pctronicReady;
+  const soloLecturaCompras = Boolean(window.PCT_ROL_INFO?.comprasSoloLectura);
+
+  if (soloLecturaCompras) {
+    document.getElementById("btn-nueva-manual")?.classList.add("hidden");
+    document.getElementById("btn-nueva-suministro")?.classList.add("hidden");
+    const mainEl = document.querySelector("main");
+    if (mainEl) {
+      const aviso = document.createElement("div");
+      aviso.className = "rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-medium text-blue-800";
+      aviso.textContent = "Modo consulta de Compras: puedes revisar el estado de solicitudes, comparativos y descargar órdenes emitidas.";
+      mainEl.insertBefore(aviso, mainEl.firstChild);
+    }
+  }
 
   let solicitudes = [];
   let ordenes = [];
@@ -280,7 +293,7 @@
           .map((s) => {
             const yaTieneOrden = s.estado === "ordenada" || ordenes.some((o) => o.solicitud_id === s.id);
             const btnGenerarOc =
-              s.estado === "aprobada" && !yaTieneOrden
+              !soloLecturaCompras && s.estado === "aprobada" && !yaTieneOrden
                 ? `<button type="button" data-generar-orden="${s.id}" class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700" title="Generar Orden de Compra y cargar a Gastos">
                     <span class="material-symbols-outlined text-[15px]" aria-hidden="true">receipt_long</span> Generar OC
                   </button>`
@@ -427,8 +440,14 @@
     abrirModal(modalNueva);
   }
 
-  document.getElementById("btn-nueva-manual").addEventListener("click", () => abrirModalNueva("manual"));
-  document.getElementById("btn-nueva-suministro").addEventListener("click", () => abrirModalNueva("suministro"));
+  document.getElementById("btn-nueva-manual").addEventListener("click", () => {
+    if (soloLecturaCompras) return;
+    abrirModalNueva("manual");
+  });
+  document.getElementById("btn-nueva-suministro").addEventListener("click", () => {
+    if (soloLecturaCompras) return;
+    abrirModalNueva("suministro");
+  });
   document.getElementById("ns-cerrar").addEventListener("click", () => cerrarModal(modalNueva));
   document.getElementById("ns-cancelar").addEventListener("click", () => cerrarModal(modalNueva));
 
@@ -1003,6 +1022,10 @@
     configs.forEach(({ id, labelActiva }) => {
       const btn = document.getElementById(id);
       if (!btn) return;
+      if (soloLecturaCompras) {
+        btn.classList.add("hidden");
+        return;
+      }
       if (estado === "aprobada" && !yaTieneOrden) {
         btn.classList.remove("hidden");
         btn.disabled = false;
@@ -1286,6 +1309,14 @@
     abrirModal(modalCmp);
     actualizarResumenComparativo();
     renderTablaComparativo();
+    if (soloLecturaCompras) {
+      document.getElementById("cmp-btn-guardar")?.classList.add("hidden");
+      document.getElementById("cmp-btn-presentar")?.classList.add("hidden");
+      document.getElementById("cmp-btn-trm-hoy")?.classList.add("hidden");
+      modalCmp?.querySelectorAll("input, select, textarea").forEach((el) => {
+        el.disabled = true;
+      });
+    }
   }
 
   // Botón TRM hoy (API oficial Colombia datos.gov.co + fallback open.er-api.com)
@@ -1571,7 +1602,10 @@
     }
   }
 
-  document.getElementById("cmp-btn-guardar").addEventListener("click", () => guardarComparativo(null, { cerrarAlGuardar: true }));
+  document.getElementById("cmp-btn-guardar").addEventListener("click", () => {
+    if (soloLecturaCompras) return;
+    guardarComparativo(null, { cerrarAlGuardar: true });
+  });
 
   // --------------------------------------------------------------------------
   // PRESENTACIÓN A COMITÉ · COMPARATIVO COMPLETO PDF · GMAIL · APROBACIÓN
@@ -1763,6 +1797,7 @@
     const bloqueada = solicitudActual.estado === "aprobada" || solicitudActual.estado === "ordenada";
     document.getElementById("comite-btn-aprobar").classList.toggle("hidden", !puedeAprobar || bloqueada);
     document.getElementById("comite-btn-rechazar").classList.toggle("hidden", !puedeAprobar || bloqueada);
+    document.getElementById("comite-btn-enviar-correo")?.classList.toggle("hidden", soloLecturaCompras);
     actualizarBotonesOrden(solicitudActual.estado, solicitudActual.id);
     document.getElementById("comite-permiso-msg").textContent =
       solicitudActual.estado === "aprobada"
@@ -1770,8 +1805,8 @@
         : solicitudActual.estado === "ordenada"
         ? "Esta solicitud ya cuenta con Orden de Compra emitida."
         : puedeAprobar
-        ? "Como Directivo / Super Usuario puedes aprobar o rechazar esta compra."
-        : "Solo un Directivo o Super Usuario puede aprobar o rechazar la compra.";
+        ? "Puedes aprobar o rechazar esta compra."
+        : "Solo Directivos / Dirección pueden aprobar o rechazar la compra.";
 
     abrirModal(modalComite);
   }
@@ -2102,6 +2137,7 @@
   }
 
   document.getElementById("cmp-btn-presentar").addEventListener("click", async () => {
+    if (soloLecturaCompras) return;
     const nuevoEst = solicitudActual.estado === "pendiente" || solicitudActual.estado === "en_comparativo" ? "presentada" : null;
     const ok = await guardarComparativo(nuevoEst, { cerrarAlGuardar: false });
     if (!ok) return;
@@ -2669,7 +2705,10 @@
     }
   }
 
-  document.getElementById("cmp-btn-orden").addEventListener("click", () => generarOrdenesDeSolicitud(solicitudActual?.id));
+  document.getElementById("cmp-btn-orden").addEventListener("click", () => {
+    if (soloLecturaCompras) return;
+    generarOrdenesDeSolicitud(solicitudActual?.id);
+  });
 
   // --------------------------------------------------------------------------
   // ELIMINACIÓN DE COMPRAS (SOLO SUPER USUARIO / ADMIN)

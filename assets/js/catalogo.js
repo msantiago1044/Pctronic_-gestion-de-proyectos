@@ -8,8 +8,22 @@
   await window.pctronicReady;
 
   const cfg = window.CATALOGO_CONFIG;
+  const esEmpresas = cfg?.tabla === "empresas";
+  const puedeEscribir = !esEmpresas || Boolean(window.PCT_ROL_INFO?.puedeGestionarEmpresas);
   let cache = [];
   let editandoId = null;
+
+  if (!puedeEscribir) {
+    const btnNuevo = document.getElementById("btn-nuevo");
+    if (btnNuevo) btnNuevo.classList.add("hidden");
+    const mainEl = document.querySelector("main");
+    if (mainEl) {
+      const banner = document.createElement("div");
+      banner.className = "rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800";
+      banner.textContent = "Modo solo lectura: solo el Super Usuario puede crear, editar o eliminar empresas.";
+      mainEl.insertBefore(banner, mainEl.firstChild);
+    }
+  }
 
   function valorVisible(c, fila) {
     const v = fila[c.key];
@@ -42,7 +56,7 @@
                 : '<span class="material-symbols-outlined text-[18px] text-gray-300">image</span>'
             }
           </div>
-          <label class="cursor-pointer text-xs font-semibold text-primary hover:underline">
+          <label class="${puedeEscribir ? "cursor-pointer text-xs font-semibold text-primary hover:underline" : "hidden"}">
             Subir
             <input type="file" accept="image/*" class="hidden input-imagen" data-id="${fila.id}" />
           </label>
@@ -75,12 +89,16 @@
         <tr class="border-b border-gray-50 last:border-0 hover:bg-gray-50 ${cfg.detalleUrl ? "cursor-pointer" : ""}" ${cfg.detalleUrl ? `data-detalle-id="${f.id}"` : ""}>
           ${celdas(f)}
           <td class="px-4 py-3 text-right whitespace-nowrap">
-            <button class="btn-editar text-gray-400 hover:text-primary" data-id="${f.id}" title="Editar">
-              <span class="material-symbols-outlined text-[18px]">edit</span>
-            </button>
-            <button class="btn-borrar text-gray-400 hover:text-red-600" data-id="${f.id}" title="Borrar">
-              <span class="material-symbols-outlined text-[18px]">delete</span>
-            </button>
+            ${
+              puedeEscribir
+                ? `<button class="btn-editar text-gray-400 hover:text-primary" data-id="${f.id}" title="Editar">
+                    <span class="material-symbols-outlined text-[18px]">edit</span>
+                  </button>
+                  <button class="btn-borrar text-gray-400 hover:text-red-600" data-id="${f.id}" title="Borrar">
+                    <span class="material-symbols-outlined text-[18px]">delete</span>
+                  </button>`
+                : ""
+            }
           </td>
         </tr>`
           )
@@ -188,6 +206,7 @@
   }
 
   function abrirModal(registro) {
+    if (!puedeEscribir) return mostrarAviso("Solo el Super Usuario puede modificar empresas.", "error");
     editandoId = registro?.id || null;
     const tituloSingular =
       cfg.tituloSingular ||
@@ -213,7 +232,10 @@
     document.getElementById("modal-catalogo").classList.remove("flex");
   }
 
-  document.getElementById("btn-nuevo").addEventListener("click", () => abrirModal(null));
+  document.getElementById("btn-nuevo").addEventListener("click", () => {
+    if (!puedeEscribir) return;
+    abrirModal(null);
+  });
   document.getElementById("modal-cancelar").addEventListener("click", cerrarModal);
   document.getElementById("filtro-busqueda").addEventListener("input", render);
 
@@ -229,6 +251,7 @@
   }
 
   document.getElementById("modal-guardar").addEventListener("click", async () => {
+    if (!puedeEscribir) return mostrarAviso("Sin permisos de escritura.", "error");
     const payload = {};
     for (const c of cfg.campos) {
       if (c.calculado) continue;

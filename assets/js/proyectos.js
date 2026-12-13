@@ -2,12 +2,12 @@
   const { session, profile } = await window.pctronicReady;
 
   const esSuperUsuario = Boolean(window.PCT_ROL_INFO?.esSuperUsuario);
+  const puedeCrearProyectos = Boolean(window.PCT_ROL_INFO?.puedeCrearProyectos);
   const puedeReasignarCoordinador = Boolean(window.PCT_ROL_INFO?.puedeReasignarCoordinador);
   const puedeVerTodosProyectos = window.PCT_ROL_INFO?.puedeVerTodosProyectos !== false;
 
-  // Crear proyectos es una acción exclusiva del super usuario (el enlace
-  // viene oculto por defecto en el HTML; aquí solo se muestra si aplica).
-  if (esSuperUsuario) {
+  // Crear proyectos lo gestiona Super Usuario y Director de Proyectos.
+  if (puedeCrearProyectos) {
     document.getElementById("link-nuevo-proyecto")?.classList.remove("hidden");
     document.getElementById("link-nuevo-proyecto")?.classList.add("flex");
   }

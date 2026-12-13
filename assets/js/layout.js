@@ -92,6 +92,14 @@ const MODULOS_CATALOGO = {
     pages: ["usuarios"],
     files: ["usuarios.html"],
   },
+  configuracion: {
+    key: "configuracion",
+    label: "Configuración",
+    icon: "settings",
+    defaultHref: "configuracion.html",
+    pages: ["configuracion"],
+    files: ["configuracion.html"],
+  },
 };
 
 window.PCT_MODULOS_CATALOGO = MODULOS_CATALOGO;
@@ -117,6 +125,7 @@ const NAV_ITEMS = [
 
 const NAV_ITEMS_ADMIN = [
   { page: "usuarios", href: "usuarios.html", icon: "manage_accounts", label: "Usuarios" },
+  { page: "configuracion", href: "configuracion.html", icon: "settings", label: "Configuración" },
 ];
 
 function expandirModulos(modulos, incluirAdminExtras = false) {
@@ -143,11 +152,16 @@ function construirRolConfig(label, modulos, admin = false) {
 const ROLES_CONFIG = {
   super_usuario: construirRolConfig(
     "Super Usuario",
-    ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "suministros", "usuarios"],
+    ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "suministros", "usuarios", "configuracion"],
     true
   ),
   directivo: construirRolConfig(
     "Directivo",
+    ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "suministros"],
+    false
+  ),
+  director_comercial: construirRolConfig(
+    "Director Comercial",
     ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "suministros"],
     false
   ),
@@ -158,27 +172,32 @@ const ROLES_CONFIG = {
   ),
   comercial: construirRolConfig(
     "Comercial",
-    ["dashboard", "crm", "ofertas", "terceros"],
+    ["dashboard", "crm", "terceros"],
     false
   ),
   preventa: construirRolConfig(
     "Preventa / Ofertas",
-    ["dashboard", "ofertas", "crm", "terceros"],
+    ["dashboard", "ofertas", "terceros"],
+    false
+  ),
+  director_proyectos: construirRolConfig(
+    "Director de Proyectos",
+    ["dashboard", "proyectos", "compras", "facturacion", "terceros", "suministros"],
+    false
+  ),
+  proyectos: construirRolConfig(
+    "Coordinador de Proyectos",
+    ["dashboard", "proyectos", "compras", "facturacion", "terceros"],
     false
   ),
   jefe_compras: construirRolConfig(
     "Jefe de Compras",
-    ["dashboard", "compras", "suministros", "terceros", "proyectos"],
+    ["dashboard", "compras", "suministros", "terceros", "proyectos", "facturacion"],
     false
   ),
   compras: construirRolConfig(
     "Compras",
     ["dashboard", "compras", "suministros", "terceros"],
-    false
-  ),
-  proyectos: construirRolConfig(
-    "Proyectos",
-    ["dashboard", "proyectos", "terceros"],
     false
   ),
 };
@@ -427,9 +446,66 @@ window.PCT_NOTIFICAR = async function ({ tipo = "info", titulo, mensaje = "", ur
       creado_por: uid,
     });
     if (error) return;
+    const token = sessionData?.session?.access_token;
+    if (token) {
+      fetch("/api/notificar-email", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          tipo,
+          titulo: String(titulo).slice(0, 200),
+          mensaje: String(mensaje || "").slice(0, 500),
+          url: url || null,
+          rol_destino: roles,
+          usuario_destino: usuario_destino || null,
+        }),
+      }).catch(() => {});
+    }
   } catch (e) {
     // Silencioso si la tabla `notificaciones` aún no ha sido migrada
   }
+};
+
+const PARAMETROS_GENERALES_DEFAULT = {
+  iva_pct: 19,
+  admin_pct: 10,
+  imprevistos_pct: 5,
+  utilidad_pct: 10,
+};
+const PARAMETROS_LS_KEY = "pctronic_parametros_generales";
+
+window.PCT_PARAMETROS_GENERALES = { ...PARAMETROS_GENERALES_DEFAULT };
+
+window.PCT_OBTENER_PARAMETROS = async function (forzar = false) {
+  if (!forzar && window._pctParametrosCargados) return window.PCT_PARAMETROS_GENERALES;
+  let params = { ...PARAMETROS_GENERALES_DEFAULT };
+  try {
+    const lsRaw = localStorage.getItem(PARAMETROS_LS_KEY);
+    if (lsRaw) {
+      const parsed = JSON.parse(lsRaw);
+      if (parsed && typeof parsed === "object") params = { ...params, ...parsed };
+    }
+  } catch (e) { /* sin localStorage */ }
+
+  if (window.sb) {
+    try {
+      const { data, error } = await window.sb
+        .from("configuracion_plataforma")
+        .select("valor")
+        .eq("clave", "parametros_generales")
+        .maybeSingle();
+      if (!error && data?.valor && typeof data.valor === "object") {
+        params = { ...params, ...data.valor };
+        try { localStorage.setItem(PARAMETROS_LS_KEY, JSON.stringify(params)); } catch (e) { /* noop */ }
+      }
+    } catch (e) { /* fallback localStorage */ }
+  }
+  window.PCT_PARAMETROS_GENERALES = params;
+  window._pctParametrosCargados = true;
+  return params;
 };
 
 const NOTIF_HIDE_KEY = "pctronic_ocultar_notificaciones";
@@ -770,19 +846,28 @@ async function inicializarApp() {
     usaModulosPersonalizados,
     esSuperUsuario,
     esDirectivo,
-    puedeAprobarCompras: esSuperUsuario || esDirectivo,
+    esDirectorComercial: rolNorm === "director_comercial",
+    esDirectorProyectos: rolNorm === "director_proyectos",
+    puedeAprobarCompras: ["super_usuario", "directivo", "director_comercial", "director_proyectos"].includes(rolNorm),
     puedeEliminar: esSuperUsuario,
     puedeEliminarCompras: esSuperUsuario,
     puedeVerTodosProyectos: rolNorm !== "proyectos",
-    puedeReasignarCoordinador: esSuperUsuario || esDirectivo,
-    puedeVerTodoCRM: esSuperUsuario || esDirectivo || rolNorm === "jefe_comercial" || rolNorm === "preventa",
+    puedeCrearProyectos: ["super_usuario", "director_proyectos"].includes(rolNorm),
+    puedeReasignarCoordinador: ["super_usuario", "directivo", "director_proyectos"].includes(rolNorm),
+    puedeVerTodoCRM: ["super_usuario", "directivo", "director_comercial", "jefe_comercial"].includes(rolNorm),
+    puedeEditarCRM: ["super_usuario", "director_comercial", "jefe_comercial", "comercial"].includes(rolNorm),
+    puedeVerPreventa: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "preventa"].includes(rolNorm),
+    puedeVerTodasOfertas: ["super_usuario", "directivo", "director_comercial", "jefe_comercial"].includes(rolNorm),
+    puedeEditarOfertas: ["super_usuario", "director_comercial", "jefe_comercial", "preventa"].includes(rolNorm),
+    puedeGestionarEmpresas: rolNorm === "super_usuario",
+    comprasSoloLectura: rolNorm === "proyectos",
   };
 
   // Guardia de ruta por rol / módulos permitidos
   const paginasLibres = new Set(["perfil", "index", "login", ""]);
   const archivoActual = (window.location.pathname.split("/").pop() || "").toLowerCase();
   const esArchivoLibre = ["perfil.html", "index.html", "login.html", ""].includes(archivoActual);
-  const esPaginaAdmin = page === "usuarios" || archivoActual === "usuarios.html";
+  const esPaginaAdmin = page === "usuarios" || archivoActual === "usuarios.html" || page === "configuracion" || archivoActual === "configuracion.html";
   const paginaPermitida = esPaginaAdmin
     ? Boolean(rolCfg.admin)
     : paginasLibres.has(page) ||

@@ -21,6 +21,19 @@
     return;
   }
 
+  // Coordinador de Proyectos solo puede abrir sus proyectos asignados (o sin asignar).
+  if (window.PCT_ROL_INFO?.rol === "proyectos" && PCT.estado?.proyecto) {
+    const proy = PCT.estado.proyecto;
+    const uid = session?.user?.id || "";
+    const sinAsignar = !proy.coordinador_id && !String(proy.coordinador_nombre || proy.director_proyecto || "").trim();
+    const esMio = proy.coordinador_id === uid || proy.created_by === uid || sinAsignar;
+    if (!esMio) {
+      mostrarAviso("Solo puedes ver los proyectos asignados a tu coordinación.", "error");
+      window.location.href = "proyectos.html";
+      return;
+    }
+  }
+
   // --------------------------------------------------------------------
   // Pestañas
   // --------------------------------------------------------------------
