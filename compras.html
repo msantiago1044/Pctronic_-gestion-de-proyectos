@@ -230,6 +230,9 @@
         <p id="cmp-subtitulo" class="mt-0.5 text-xs text-gray-500">—</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="cmp-btn-ver-pdf" class="flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">visibility</span> Ver PDF
+        </button>
         <button type="button" id="cmp-btn-pdf" class="flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
           <span class="material-symbols-outlined text-[16px]" aria-hidden="true">picture_as_pdf</span> Descargar Comparativo PDF
         </button>
@@ -422,6 +425,7 @@
         <table class="w-full text-left text-xs">
           <thead class="bg-gray-50 uppercase text-gray-600">
             <tr>
+              <th class="px-3 py-2.5">Ref.</th>
               <th class="px-3 py-2.5">Descripción</th>
               <th class="px-3 py-2.5 text-right">Cant. Inicial Presup.</th>
               <th class="px-3 py-2.5 text-right">Comprado (Historial)</th>
@@ -449,22 +453,31 @@
           class="block w-full rounded-lg border-amber-300 bg-white text-xs focus:border-primary focus:ring-primary"></textarea>
       </div>
 
-      <!-- Envío a Comité por Correo + Descarga Resumen PDF -->
+      <!-- Envío a Comité por Correo Workspace + Visor/Descarga PDF -->
       <div class="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3.5 space-y-2.5">
         <div class="flex flex-wrap items-end gap-2.5">
-          <div class="flex-1 min-w-[220px]">
-            <label for="comite-correo-aprobador" class="mb-1 block text-xs font-bold text-indigo-900">Correo del aprobador (opcional)</label>
+          <div class="flex-1 min-w-[200px]">
+            <label for="comite-aprobador-select" class="mb-1 block text-xs font-bold text-indigo-900">Aprobador autorizado</label>
+            <select id="comite-aprobador-select" class="block w-full rounded-lg border-gray-300 bg-white text-xs focus:border-primary focus:ring-primary">
+              <option value="">Todos los aprobadores autorizados (Comité)</option>
+            </select>
+          </div>
+          <div class="flex-1 min-w-[180px]">
+            <label for="comite-correo-aprobador" class="mb-1 block text-xs font-bold text-indigo-900">Correo destinatario (referencia)</label>
             <input id="comite-correo-aprobador" type="email" placeholder="gerencia@pctronic.co"
               class="block w-full rounded-lg border-gray-300 bg-white text-xs focus:border-primary focus:ring-primary" />
           </div>
-          <button type="button" id="comite-btn-pdf" class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
-            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">picture_as_pdf</span> Descargar Comparativo PDF
+          <button type="button" id="comite-btn-ver-pdf" class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">visibility</span> Ver PDF
+          </button>
+          <button type="button" id="comite-btn-pdf" class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">picture_as_pdf</span> Descargar PDF
           </button>
           <button type="button" id="comite-btn-enviar-correo" class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700">
-            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">mail</span> Enviar solicitud por correo (Gmail)
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">send</span> Enviar a Comité por correo
           </button>
         </div>
-        <p class="text-[11px] text-indigo-800/80">Al enviar por correo se descarga el PDF comparativo completo, se registra una notificación interna y se abre Gmail con el enlace directo de aprobación.</p>
+        <p class="text-[11px] text-indigo-800/80">Envía notificación interna y correo automático de Google Workspace con el enlace directo de aprobación para el Comité.</p>
       </div>
 
       <!-- Comentario de Comité -->
@@ -524,6 +537,27 @@
       <button type="button" id="del-compra-cancelar" class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Cancelar</button>
       <button type="button" id="del-compra-confirmar" class="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700">Sí, eliminar</button>
     </div>
+  </div>
+</div>
+
+<!-- Modal Visor PDF Integrado -->
+<div id="modal-visor-pdf" role="dialog" aria-modal="true" aria-labelledby="visor-pdf-titulo" class="fixed inset-0 z-[70] hidden items-center justify-center bg-black/70 p-2 sm:p-4">
+  <div class="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-4 py-3">
+      <h4 id="visor-pdf-titulo" class="truncate text-sm font-bold text-gray-900">Vista previa PDF</h4>
+      <div class="flex items-center gap-2">
+        <a id="visor-pdf-nueva-pestana" href="#" target="_blank" rel="noopener" class="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span> Abrir aparte
+        </a>
+        <button type="button" id="visor-pdf-descargar" class="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">download</span> Descargar PDF
+        </button>
+        <button type="button" id="visor-pdf-cerrar" aria-label="Cerrar visor" class="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+    </div>
+    <iframe id="visor-pdf-frame" title="Vista previa de documento PDF" class="h-full w-full flex-1 bg-slate-100"></iframe>
   </div>
 </div>
 

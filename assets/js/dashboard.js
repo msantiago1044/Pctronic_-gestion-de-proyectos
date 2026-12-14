@@ -370,10 +370,18 @@
     return p.fecha_fin_estimada || null;
   }
 
-  function evaluarSemaforo(p, { pptoPapel, gastado, cierreEstimado, ahora, hoyStr }) {
+  function evaluarSemaforo(p, { pptoPapel, gastado, cierreEstimado, ahora, hoyStr, facturaVencida = false, facturaPendiente30d = false }) {
+    if (p.estado === "finalizado" || p.estado === "cancelado") {
+      return {
+        key: "al_dia",
+        label: p.estado === "finalizado" ? "Finalizado" : "Cancelado",
+        pill: `<span class="inline-flex items-center rounded-full comite-pill-aldia px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap">${p.estado === "finalizado" ? "Finalizado" : "Cancelado"}</span>`,
+      };
+    }
+
     const av = Math.min(100, Math.max(0, Number(p.avance_porcentaje || 0)));
     const esDetenido = p.estado === "detenido";
-    const esVencido = p.estado !== "finalizado" && Boolean(cierreEstimado) && cierreEstimado < hoyStr;
+    const esVencido = Boolean(cierreEstimado) && cierreEstimado < hoyStr;
     const sobrecosto = pptoPapel > 0 && gastado > pptoPapel;
 
     let pctTiempoTranscurrido = null;
@@ -387,21 +395,22 @@
 
     const atrasoGrave = pctTiempoTranscurrido !== null && pctTiempoTranscurrido >= 80 && av < 50;
 
-    if (esDetenido || esVencido || sobrecosto || atrasoGrave) {
+    if (esDetenido || esVencido || sobrecosto || atrasoGrave || facturaVencida) {
+      const razon = facturaVencida && !esDetenido && !esVencido && !sobrecosto && !atrasoGrave ? " · Factura vencida" : "";
       return {
         key: "critico",
-        label: "Crítico",
-        pill: `<span class="inline-flex items-center rounded-full comite-pill-critico px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap">Crítico</span>`,
+        label: `Crítico${razon}`,
+        pill: `<span class="inline-flex items-center rounded-full comite-pill-critico px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap" title="${escapeHtml("Crítico" + razon)}">Crítico${escapeHtml(razon)}</span>`,
       };
     }
 
     const dCierre = parseDateISO(cierreEstimado);
     const diasParaCierre = dCierre ? Math.ceil((dCierre - ahora) / 86400000) : null;
-    const cercaVencimiento = p.estado !== "finalizado" && diasParaCierre !== null && diasParaCierre <= 15 && av < 90;
+    const cercaVencimiento = diasParaCierre !== null && diasParaCierre <= 15 && av < 90;
     const pptoAlto = pptoPapel > 0 && gastado / pptoPapel >= 0.85 && av < 85;
     const atrasoModerado = pctTiempoTranscurrido !== null && pctTiempoTranscurrido - av >= 20;
 
-    if (p.estado === "pausado" || cercaVencimiento || pptoAlto || atrasoModerado) {
+    if (p.estado === "pausado" || cercaVencimiento || pptoAlto || atrasoModerado || facturaPendiente30d) {
       return {
         key: "seguimiento",
         label: "Seguimiento",
@@ -438,12 +447,22 @@
     const valorTotal = Number(p.valor_total || valorSinIva || 0);
     const pendienteFact = Math.max(0, valorSinIva - facturado);
     const ppto = calcularPresupuestoProyecto(p, gastado);
+    const factPendPre = datosGlobales.facturasUnificadas.filter((f) => f.proyecto_id === p.id && ["pendiente", "vencida"].includes(f.estado));
+    const facturaVencida = factPendPre.some(
+      (f) => f.estado === "vencida" || (f.fecha_vencimiento && String(f.fecha_vencimiento).slice(0, 10) < hoyStr)
+    );
+    const facturaPendiente30d = factPendPre.some((f) => {
+      const ref = parseDateISO(f.fecha_emision || f.fecha_vencimiento);
+      return ref && Math.ceil((ahora - ref) / 86400000) >= 30;
+    });
     const sem = evaluarSemaforo(p, {
       pptoPapel: ppto.pptoPapel,
       gastado,
       cierreEstimado,
       ahora,
       hoyStr,
+      facturaVencida,
+      facturaPendiente30d,
     });
 
     const hitosPend = acts
@@ -1022,8 +1041,14 @@
         return window.sb.from("cortes_cliente").select("*").order("fecha", { ascending: false });
       }),
       consultaOpcional(() => window.sb.from("proyecto_cronograma").select("*").order("orden", { ascending: true })),
-      consultaOpcional(() => window.sb.from("crm_oportunidades").select("id, titulo, etapa, valor_estimado, probabilidad, empresa_id, created_at, updated_at")),
-      consultaOpcional(() => window.sb.from("crm_ofertas_preventa").select("id, titulo, estado, prioridad, empresa_id, oportunidad_id, created_at").order("created_at", { ascending: false })),
+      consultaOpcional(async () => {
+        const r = await window.sb
+          .from("crm_oportunidades")
+          .select("id, titulo, etapa, valor_estimado, probabilidad, empresa_id, responsable_id, motivo_perdida, fecha_cierre_estimada, created_at, updated_at, profiles:responsable_id(id, nombre_completo)");
+        if (!r.error) return r;
+        return window.sb.from("crm_oportunidades").select("id, titulo, etapa, valor_estimado, probabilidad, empresa_id, created_at, updated_at");
+      }),
+      consultaOpcional(() => window.sb.from("crm_ofertas_preventa").select("id, titulo, estado, prioridad, empresa_id, oportunidad_id, valor_estimado, created_at").order("created_at", { ascending: false })),
     ]);
 
     if (errProyectos) throw errProyectos;
@@ -1140,7 +1165,7 @@
     // ------------------------------------------------------------------
     // Pre-cálculos consolidados (100% datos reales de Supabase)
     // ------------------------------------------------------------------
-    const proyectosActivosTodos = proyectos.filter((p) => p.estado !== "cancelado");
+    const proyectosActivosTodos = proyectos.filter((p) => p.estado !== "cancelado" && p.estado !== "finalizado");
     const todosEvaluados = proyectosActivosTodos.map((p) => evaluarProyectoCompleto(p, ahora));
 
     const proyectosMantenimientoEval = todosEvaluados.filter((e) => esProyectoServicioMantenimiento(e.p));
@@ -2454,6 +2479,238 @@
     actualizarBotonFullscreen();
   }
 
+  function construirSlidesComiteComercial() {
+    const ops = datosGlobales.crmOportunidades || [];
+    const ofs = datosGlobales.crmOfertas || [];
+    const ahora = new Date();
+    const fechaComite = ahora.toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric" });
+    const mesActual = ahora.getMonth();
+    const anioActual = ahora.getFullYear();
+
+    const ETAPAS_CRM = [
+      { key: "por_revisar", label: "Por revisar" },
+      { key: "prospecto", label: "Prospecto" },
+      { key: "visita", label: "Visita / Levantamiento" },
+      { key: "cotizacion", label: "En Oferta / Cotización" },
+      { key: "negociacion", label: "Enviado al cliente" },
+      { key: "ganada", label: "Cerrado Ganado" },
+      { key: "perdida", label: "Cerrado Perdido" },
+      { key: "descartada", label: "Descartado" },
+    ];
+
+    const activas = ops.filter((o) => !["ganada", "perdida", "descartada"].includes(o.etapa));
+    const ganadas = ops.filter((o) => o.etapa === "ganada");
+    const perdidas = ops.filter((o) => o.etapa === "perdida" || o.etapa === "descartada");
+    const ganadasMes = ganadas.filter((o) => {
+      const d = parseDateISO(o.updated_at || o.created_at);
+      return d && d.getMonth() === mesActual && d.getFullYear() === anioActual;
+    });
+
+    const sumVal = (arr) => arr.reduce((s, o) => s + Number(o.valor_estimado || 0), 0);
+    const totalPipeline = sumVal(activas);
+    const totalGanado = sumVal(ganadas);
+    const totalGanadoMes = sumVal(ganadasMes);
+    const totalCerradas = ganadas.length + perdidas.length;
+    const winRate = totalCerradas > 0 ? Math.round((ganadas.length / totalCerradas) * 100) : 0;
+
+    const slideWrap = (num, titulo, sub, body) => `
+      <div class="comite-slide-card rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-7 py-4 bg-white">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="h-9 w-1.5 rounded-full bg-indigo-600 shrink-0"></span>
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-widest text-indigo-600">Comité Comercial · CRM & Pre-venta</p>
+              <h2 class="text-xl font-bold tracking-tight comite-text-navy leading-tight">${escapeHtml(titulo)}</h2>
+              ${sub ? `<p class="text-xs text-slate-500 mt-0.5">${escapeHtml(sub)}</p>` : ""}
+            </div>
+          </div>
+          <div class="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1">
+            <img src="assets/img/favicon.svg" alt="Pctronic" class="h-4 w-4" />
+            <span class="text-[10px] font-bold tracking-wider comite-text-navy uppercase">Pctronic · Grupo Integra</span>
+          </div>
+        </div>
+        <div class="flex-1 comite-bg-canvas px-7 py-5 space-y-5">${body}</div>
+        <div class="flex items-center justify-between border-t border-slate-200 bg-white px-7 py-3 text-[11px] text-slate-500">
+          <span>Comité Comercial · ${escapeHtml(fechaComite)}</span>
+          <span class="inline-flex items-center justify-center rounded-md bg-indigo-600 px-2.5 py-0.5 font-bold text-white tabular-nums">${num}</span>
+        </div>
+      </div>`;
+
+    const kpiBox = (lbl, val, sub, colorCls = "text-slate-900") => `
+      <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <p class="text-[11px] font-semibold uppercase text-slate-500">${lbl}</p>
+        <p class="mt-1 text-2xl font-bold tabular-nums ${colorCls}">${val}</p>
+        <p class="mt-1 text-xs text-slate-400">${sub}</p>
+      </div>`;
+
+    // Slide 01: Resumen Comercial
+    const s1 = slideWrap(
+      "01",
+      "Resumen Ejecutivo Comercial",
+      "Panorama consolidado del pipeline de oportunidades y efectividad de cierre",
+      `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        ${kpiBox("Pipeline Activo", formatoMoneda(totalPipeline), `${activas.length} oportunidades abiertas`, "text-indigo-700")}
+        ${kpiBox("Cerrado Ganado (Total)", formatoMoneda(totalGanado), `${ganadas.length} negocios adjudicados`, "text-emerald-700")}
+        ${kpiBox("Ganado en el Mes", formatoMoneda(totalGanadoMes), `${ganadasMes.length} cierres este mes`, "text-emerald-600")}
+        ${kpiBox("Win Rate", `${winRate}%`, `${ganadas.length} ganadas vs ${perdidas.length} no cerradas`, winRate >= 40 ? "text-emerald-700" : "text-amber-600")}
+      </div>
+      <div class="rounded-xl border border-slate-200 bg-white p-5">
+        <h3 class="text-sm font-bold comite-text-navy mb-3">Oportunidades Activas de Mayor Valor</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-100">
+              <tr><th class="px-3 py-2">Oportunidad</th><th class="px-3 py-2">Etapa</th><th class="px-3 py-2">Comercial</th><th class="px-3 py-2 text-right">Valor Oferta</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${[...activas]
+                .sort((a, b) => Number(b.valor_estimado || 0) - Number(a.valor_estimado || 0))
+                .slice(0, 6)
+                .map((o) => {
+                  const et = ETAPAS_CRM.find((x) => x.key === o.etapa)?.label || o.etapa;
+                  return `<tr>
+                    <td class="px-3 py-2 font-semibold text-slate-900">${escapeHtml(o.titulo)}</td>
+                    <td class="px-3 py-2 text-slate-600">${escapeHtml(et)}</td>
+                    <td class="px-3 py-2 text-slate-600">${escapeHtml(o.profiles?.nombre_completo || "Sin asignar")}</td>
+                    <td class="px-3 py-2 text-right font-bold tabular-nums">${formatoMoneda(o.valor_estimado)}</td>
+                  </tr>`;
+                })
+                .join("") || `<tr><td colspan="4" class="px-3 py-4 text-center text-slate-400">Sin oportunidades activas</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>`
+    );
+
+    // Slide 02: Embudo por etapa
+    const maxEtapaVal = Math.max(1, ...ETAPAS_CRM.map((e) => sumVal(ops.filter((o) => o.etapa === e.key))));
+    const s2 = slideWrap(
+      "02",
+      "Embudo Comercial por Etapa",
+      "Distribución de oportunidades y montos en cada fase del CRM",
+      `<div class="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        ${ETAPAS_CRM.map((et) => {
+          const list = ops.filter((o) => o.etapa === et.key);
+          const tot = sumVal(list);
+          const w = Math.max(4, Math.round((tot / maxEtapaVal) * 100));
+          return `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-slate-800">${escapeHtml(et.label)} <span class="text-slate-400 font-normal">(${list.length})</span></span>
+              <span class="font-bold tabular-nums text-slate-900">${formatoMoneda(tot)}</span>
+            </div>
+            <div class="h-3 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div class="h-full rounded-full bg-indigo-600" style="width:${tot > 0 ? w : 0}%"></div>
+            </div>
+          </div>`;
+        }).join("")}
+      </div>`
+    );
+
+    // Slide 03: Desempeño por Comercial
+    const porComercial = new Map();
+    ops.forEach((o) => {
+      const nombre = o.profiles?.nombre_completo || "Sin asignar";
+      if (!porComercial.has(nombre)) porComercial.set(nombre, { activas: 0, montoActivo: 0, ganadas: 0, montoGanado: 0, perdidas: 0 });
+      const row = porComercial.get(nombre);
+      const val = Number(o.valor_estimado || 0);
+      if (o.etapa === "ganada") { row.ganadas++; row.montoGanado += val; }
+      else if (o.etapa === "perdida" || o.etapa === "descartada") { row.perdidas++; }
+      else { row.activas++; row.montoActivo += val; }
+    });
+    const s3 = slideWrap(
+      "03",
+      "Desempeño por Comercial Responsable",
+      "Carga activa, negocios ganados y efectividad individual",
+      `<div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-100">
+            <tr><th class="px-4 py-3">Comercial</th><th class="px-4 py-3 text-right">Activas</th><th class="px-4 py-3 text-right">Pipeline Activo</th><th class="px-4 py-3 text-right">Ganadas</th><th class="px-4 py-3 text-right">Monto Ganado</th><th class="px-4 py-3 text-right">No Cerradas</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${Array.from(porComercial.entries())
+              .sort((a, b) => b[1].montoGanado + b[1].montoActivo - (a[1].montoGanado + a[1].montoActivo))
+              .map(([nombre, r]) => `<tr>
+                <td class="px-4 py-3 font-bold text-slate-900">${escapeHtml(nombre)}</td>
+                <td class="px-4 py-3 text-right">${r.activas}</td>
+                <td class="px-4 py-3 text-right font-semibold tabular-nums">${formatoMoneda(r.montoActivo)}</td>
+                <td class="px-4 py-3 text-right text-emerald-700 font-bold">${r.ganadas}</td>
+                <td class="px-4 py-3 text-right text-emerald-700 font-bold tabular-nums">${formatoMoneda(r.montoGanado)}</td>
+                <td class="px-4 py-3 text-right text-rose-600">${r.perdidas}</td>
+              </tr>`)
+              .join("") || `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Sin datos comerciales</td></tr>`}
+          </tbody>
+        </table>
+      </div>`
+    );
+
+    // Slide 04: Ganadas vs Perdidas / Descartadas
+    const s4 = slideWrap(
+      "04",
+      "Análisis de Cierres (Ganadas vs. Perdidas / Descartadas)",
+      "Detalle reciente de negocios cerrados y motivos de no adjudicación",
+      `<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="rounded-xl border border-emerald-200 bg-white p-4">
+          <h3 class="text-xs font-bold uppercase text-emerald-800 mb-3">Últimas Ganadas (${ganadas.length})</h3>
+          <ul class="space-y-2 text-xs">
+            ${ganadas.slice(0, 6).map((o) => `<li class="flex justify-between gap-2 border-b border-slate-100 pb-1.5"><span class="font-semibold text-slate-800 truncate">${escapeHtml(o.titulo)}</span><span class="font-bold text-emerald-700 shrink-0">${formatoMoneda(o.valor_estimado)}</span></li>`).join("") || `<li class="text-slate-400">Sin cierres ganados</li>`}
+          </ul>
+        </div>
+        <div class="rounded-xl border border-rose-200 bg-white p-4">
+          <h3 class="text-xs font-bold uppercase text-rose-800 mb-3">Perdidas / Descartadas (${perdidas.length})</h3>
+          <ul class="space-y-2 text-xs">
+            ${perdidas.slice(0, 6).map((o) => `<li class="border-b border-slate-100 pb-1.5"><div class="flex justify-between gap-2"><span class="font-semibold text-slate-800 truncate">${escapeHtml(o.titulo)}</span><span class="text-rose-700 shrink-0">${formatoMoneda(o.valor_estimado)}</span></div><p class="text-[11px] text-slate-500">${escapeHtml(o.motivo_perdida || "Sin motivo registrado")}</p></li>`).join("") || `<li class="text-slate-400">Sin oportunidades perdidas/descartadas</li>`}
+          </ul>
+        </div>
+      </div>`
+    );
+
+    // Slide 05: Ofertas Pre-venta
+    const EST_OF = [
+      { key: "levantamiento", label: "Visita / Levantamiento" },
+      { key: "en_proceso", label: "En proceso" },
+      { key: "finalizado", label: "Finalizado" },
+      { key: "enviado_comercial", label: "Enviado al Comercial" },
+      { key: "ganada", label: "Ganada" },
+    ];
+    const s5 = slideWrap(
+      "05",
+      "Estado de Ofertas en Pre-venta",
+      "Carga técnica y cotizaciones listas o entregadas al área comercial",
+      `<div class="grid grid-cols-1 gap-3 sm:grid-cols-5">
+        ${EST_OF.map((e) => {
+          const list = ofs.filter((x) => (x.estado === "enviado_cliente" ? "enviado_comercial" : x.estado) === e.key);
+          const monto = list.reduce((s, x) => s + Number(x.valor_estimado || 0), 0);
+          return `<div class="rounded-xl border border-slate-200 bg-white p-4 text-center">
+            <p class="text-[11px] font-bold text-slate-500 uppercase">${escapeHtml(e.label)}</p>
+            <p class="mt-2 text-2xl font-bold text-indigo-700">${list.length}</p>
+            <p class="mt-1 text-xs font-semibold text-slate-600">${formatoMoneda(monto)}</p>
+          </div>`;
+        }).join("")}
+      </div>`
+    );
+
+    return [
+      { num: "01", titulo: "Resumen Comercial", html: s1 },
+      { num: "02", titulo: "Embudo por Etapa", html: s2 },
+      { num: "03", titulo: "Desempeño por Comercial", html: s3 },
+      { num: "04", titulo: "Cierres Ganados vs Perdidos", html: s4 },
+      { num: "05", titulo: "Ofertas Pre-venta", html: s5 },
+    ];
+  }
+
+  function abrirModoComiteComercial() {
+    comiteSlides = construirSlidesComiteComercial();
+    comiteSlideActual = 0;
+    poblarSelectorSlides();
+    renderSlideComite();
+    sincronizarPrintComite();
+    const overlay = document.getElementById("modo-comite");
+    overlay.classList.remove("hidden");
+    overlay.classList.add("flex");
+    entrarFullscreen();
+    actualizarBotonFullscreen();
+  }
+
   function cerrarModoComite() {
     const overlay = document.getElementById("modo-comite");
     overlay.classList.add("hidden");
@@ -2473,6 +2730,7 @@
   });
 
   document.getElementById("btn-modo-comite")?.addEventListener("click", abrirModoComite);
+  document.getElementById("btn-modo-comite-comercial")?.addEventListener("click", abrirModoComiteComercial);
   document.getElementById("btn-imprimir-comite")?.addEventListener("click", () => window.print());
   document.getElementById("btn-cerrar-comite")?.addEventListener("click", cerrarModoComite);
   document.getElementById("btn-comite-fullscreen")?.addEventListener("click", toggleFullscreenComite);

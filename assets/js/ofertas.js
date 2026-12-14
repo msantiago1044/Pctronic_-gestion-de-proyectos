@@ -1527,10 +1527,21 @@
       }
 
       const extraInicio = puenteExcelData?.inicio?.proyecto || {};
+      const linkedOp = obtenerOportunidadDeOferta(ofertaActual);
+      const comercialRespId = linkedOp?.responsable_id || ofertaActual.comercial_destino_id || linkedOp?.creado_por || ofertaActual.creado_por || null;
+      const comercialRespNombre =
+        (comercialRespId && perfiles.find((p) => p.id === comercialRespId)?.nombre_completo) || null;
+      const fechaCotizacionAuto =
+        extraInicio.fecha_cotizacion ||
+        (ofertaActual.enviado_comercial_at || ofertaActual.created_at || "").slice(0, 10) ||
+        null;
       const datosProyecto = {
         nombre,
         cliente_id: clienteId,
         empresa_id: empresaId,
+        ciudad: extraInicio.ciudad || null,
+        fecha_cotizacion: fechaCotizacionAuto,
+        comercial_responsable: comercialRespNombre,
         valor_antes_impuestos: valorBase,
         tipo_contrato: tipoContrato,
         tipo_proyecto: [categoria],

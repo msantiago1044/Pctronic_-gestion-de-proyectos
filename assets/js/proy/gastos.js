@@ -4,6 +4,7 @@
 // ============================================================================
 (function (PCT) {
   const TIPOS_GASTO_MANUAL = [
+    { id: "Sin clasificar", badge: "bg-orange-100 text-orange-800" },
     { id: "Material", badge: "bg-blue-100 text-blue-800" },
     { id: "Equipo", badge: "bg-indigo-100 text-indigo-800" },
     { id: "Suministro", badge: "bg-cyan-100 text-cyan-800" },
@@ -20,6 +21,18 @@
   const badgeTipo = (tipo) => {
     const info = TIPOS_GASTO.find((t) => t.id === tipo) || { id: tipo || "Otro", badge: "bg-gray-100 text-gray-700" };
     return `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${info.badge}">${escapeHtml(info.id)}</span>`;
+  };
+
+  const selectTipoInline = (g) => {
+    const info = TIPOS_GASTO.find((t) => t.id === g.tipo) || { id: g.tipo || "Sin clasificar", badge: "bg-gray-100 text-gray-700" };
+    const opciones = TIPOS_GASTO_MANUAL.some((t) => t.id === g.tipo)
+      ? TIPOS_GASTO_MANUAL
+      : [{ id: g.tipo || "Sin clasificar", badge: "bg-gray-100 text-gray-700" }, ...TIPOS_GASTO_MANUAL];
+    return `<select data-cambiar-tipo="${escapeHtml(g.id)}" data-prev-tipo="${escapeHtml(g.tipo || "")}"
+      aria-label="Tipo de gasto"
+      class="rounded-full border border-gray-200 py-0.5 pl-2.5 pr-6 text-xs font-semibold ${info.badge} focus:border-primary focus:ring-primary">
+      ${opciones.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === g.tipo ? "selected" : ""}>${escapeHtml(t.id)}</option>`).join("")}
+    </select>`;
   };
 
   PCT.renderGastos = async (root) => {
@@ -299,7 +312,7 @@
               return `
                 <tr class="border-t border-gray-100 ${g._esMoPropia ? "bg-slate-50/50" : "hover:bg-gray-50/60"}" data-id="${escapeHtml(g.id)}">
                   <td class="whitespace-nowrap px-4 py-2.5 text-xs text-gray-600">${formatoFecha(g.fecha)}</td>
-                  <td class="whitespace-nowrap px-4 py-2.5">${badgeTipo(g.tipo)}</td>
+                  <td class="whitespace-nowrap px-4 py-2.5">${g._esMoPropia ? badgeTipo(g.tipo) : selectTipoInline(g)}</td>
                   <td class="px-4 py-2.5 text-xs font-medium text-gray-800">${escapeHtml(prov)}</td>
                   <td class="px-4 py-2.5 text-xs text-gray-500 whitespace-nowrap">${escapeHtml(g.documento || "—")}${docBadge}</td>
                   <td class="px-4 py-2.5 text-xs text-gray-700">${escapeHtml(desc)}${itemLink}</td>
@@ -523,6 +536,34 @@
       busqueda = e.target.value;
       pintarDebounced();
     });
+    root.querySelector("#gastos-tabla").addEventListener("change", async (e) => {
+      const sel = e.target.closest("[data-cambiar-tipo]");
+      if (!sel) return;
+      const id = sel.dataset.cambiarTipo;
+      const nuevoTipo = sel.value;
+      const prevTipo = sel.dataset.prevTipo || "";
+      if (!nuevoTipo || nuevoTipo === prevTipo) return;
+      sel.disabled = true;
+      const { error } = await window.sb.from("gastos").update({ tipo: nuevoTipo }).eq("id", id);
+      sel.disabled = false;
+      if (error) {
+        sel.value = prevTipo;
+        const msg = String(error.message || "");
+        if (error.code === "23514" || /gastos_tipo_check|check constraint/i.test(msg)) {
+          return mostrarAviso("Ejecuta la migración SQL (migracion_2026-12_reunion13_proyectos_compras.sql) en Supabase para usar «Sin clasificar».", "error");
+        }
+        return manejarError(error, "No se pudo cambiar el tipo de gasto");
+      }
+      const row = gastos.find((x) => x.id === id);
+      if (row) row.tipo = nuevoTipo;
+      pintar();
+      try {
+        await PCT.recargarFinanzas();
+        PCT.emit("ejec");
+      } catch (err) { /* no bloquear UI tras actualizar tipo */ }
+      mostrarAviso(`Tipo actualizado a ${nuevoTipo}.`, "exito");
+    });
+
     root.querySelector("#gastos-tabla").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-borrar-gasto]");
       if (!btn) return;

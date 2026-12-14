@@ -33,6 +33,7 @@
     costo_real_estimado_total: { l: "Costo Real Est.", f: "costo_real_estimado_total", t: "money", w: "w-32", nullable: true },
     margen: { l: "Margen $", calc: (c) => c.margen, fmt: "money" },
     margen_pct: { l: "Margen %", calc: (c) => c.margenPct, fmt: "pct" },
+    no_requiere_compra: { l: "No comprar", f: "no_requiere_compra", t: "check", w: "w-16" },
     es_adicional: { l: "Adic.", f: "es_adicional", t: "check", w: "w-12" },
   };
 
@@ -45,6 +46,7 @@
         adicionales: { etiqueta: "Adicionales", cols: COLS_COTIZACION, resumen: "total_venta", soloAdicionales: true },
       },
       editaFilas: true,
+      permiteBorrar: true,
       // en la cotización todo es editable
       soloLectura: new Set(),
     },
@@ -52,12 +54,13 @@
       vistas: {
         costos: {
           etiqueta: "Costos",
-          cols: ["codigo", "descripcion", "unidad", "cantidad", "total_venta", "cu_material", "cu_mat_iva", "costo_total", "costo_real_estimado_total", "margen", "margen_pct"],
+          cols: ["codigo", "referencia", "descripcion", "unidad", "cantidad", "total_venta", "cu_material", "cu_mat_iva", "costo_total", "costo_real_estimado_total", "margen", "margen_pct", "no_requiere_compra"],
           resumen: "costo_total",
         },
       },
       editaFilas: false,
-      // lo que viene de la cotización se cambia en la pestaña Cotización
+      permiteBorrar: true,
+      // lo que viene de la cotización se cambia en la pestaña Cotización (referencia y no_requiere_compra sí son editables aquí)
       soloLectura: new Set(["codigo", "descripcion", "unidad", "cantidad", "pu_venta", "es_adicional"]),
     },
   };
@@ -349,6 +352,7 @@
       return `<input data-f="${col.f}" data-t="text" value="${escapeHtml(v ?? "")}" class="${CLASE_CELDA}" />`;
     };
 
+    const tieneColAcciones = M.editaFilas || M.permiteBorrar;
     const acciones = (idx, total) =>
       M.editaFilas
         ? `<td class="whitespace-nowrap px-1 text-right">
@@ -357,7 +361,11 @@
             <button data-acc="insertar" title="Insertar un ítem debajo" class="text-gray-400 hover:text-primary"><span class="material-symbols-outlined text-[16px]">playlist_add</span></button>
             <button data-acc="borrar" title="Eliminar" class="text-gray-400 hover:text-red-600"><span class="material-symbols-outlined text-[16px]">delete</span></button>
           </td>`
-        : "";
+        : M.permiteBorrar
+          ? `<td class="whitespace-nowrap px-1 text-right">
+              <button data-acc="borrar" title="Eliminar fila" class="text-gray-400 hover:text-red-600"><span class="material-symbols-outlined text-[16px]">delete</span></button>
+            </td>`
+          : "";
 
     const filasVisibles = () => {
       const v = VISTAS[vista];
@@ -381,7 +389,7 @@
           }
           continue;
         }
-        if (capCol || subCol) continue;
+        if (capCol || subCol || item.no_requiere_compra) continue;
         const cantPend = Math.max(0, PCT.num(item.cantidad) - (cantCompradaMap.get(item.id) || 0));
         if (cantPend > 0) res.push(item);
       }
@@ -411,14 +419,14 @@
       const extraCols = esCostos ? 4 : 0;
       thead.innerHTML = `<tr>
         ${esCostos ? `<th class="w-8 px-2 py-2 text-center"><input type="checkbox" id="pres-sel-todos" title="Seleccionar todos los ítems pendientes" class="rounded border-gray-300 text-primary focus:ring-primary" /></th>` : ""}
-        ${cols.map((c) => `<th class="px-2 py-2 ${c.w || ""} ${c.calc || c.t === "money" || c.t === "num" ? "text-right" : ""}">${c.l}</th>`).join("")}
+        ${cols.map((c) => `<th class="px-2 py-2 ${c.w || ""} ${c.calc || c.t === "money" || c.t === "num" || c.t === "check" ? (c.t === "check" ? "text-center" : "text-right") : ""}">${c.l}</th>`).join("")}
         ${esCostos ? `<th class="w-20 px-2 py-2 text-right">Comprado</th><th class="w-20 px-2 py-2 text-right">Pendiente</th><th class="w-24 px-2 py-2 text-right">Cant. a comprar</th>` : ""}
-        ${M.editaFilas ? `<th class="w-28"></th>` : ""}
+        ${tieneColAcciones ? `<th class="${M.editaFilas ? "w-28" : "w-10"}"></th>` : ""}
       </tr>`;
 
       const items = filasVisibles();
       if (!items.length) {
-        tbody.innerHTML = `<tr><td colspan="${cols.length + 1 + extraCols}" class="px-4 py-10 text-center text-gray-400">${
+        tbody.innerHTML = `<tr><td colspan="${cols.length + (tieneColAcciones ? 1 : 0) + extraCols}" class="px-4 py-10 text-center text-gray-400">${
           v.soloAdicionales
             ? "Aún no hay ítems adicionales. Usa «+ Ítem adicional» cuando salga trabajo fuera del contrato."
             : modo === "cotizacion"
@@ -446,7 +454,7 @@
             }
             const ocultoPorCap = !esCap && capColapsado;
             const colapsado = capitulosColapsados.has(item.id);
-            const span = cols.length - 1 + extraCols;
+            const span = cols.length - 1 + (esCostos ? 3 : 0);
             return `
               <tr data-id="${item.id}" class="${esCap ? "bg-blue-100/70 font-bold" : "bg-blue-50/70 font-semibold"} ${ocultoPorCap ? "hidden" : ""}">
                 ${esCostos ? `<td></td>` : ""}
@@ -468,36 +476,39 @@
           const cantPresup = PCT.num(item.cantidad);
           const cantComprada = cantCompradaMap.get(item.id) || 0;
           const cantPendiente = Math.max(0, cantPresup - cantComprada);
-          if (cantPendiente <= 0 && seleccionadosCompra.has(item.id)) {
+          const noComprar = !!item.no_requiere_compra;
+          if ((cantPendiente <= 0 || noComprar) && seleccionadosCompra.has(item.id)) {
             seleccionadosCompra.delete(item.id);
           }
-          const checked = cantPendiente > 0 && seleccionadosCompra.has(item.id);
+          const checked = cantPendiente > 0 && !noComprar && seleccionadosCompra.has(item.id);
           const clasePendiente =
-            cantPendiente === 0
-              ? "text-green-600 font-semibold"
-              : cantComprada > 0
-                ? "text-amber-600 font-semibold"
-                : "text-gray-700";
+            noComprar
+              ? "text-gray-400"
+              : cantPendiente === 0
+                ? "text-green-600 font-semibold"
+                : cantComprada > 0
+                  ? "text-amber-600 font-semibold"
+                  : "text-gray-700";
           const cantDef = cantCompraMap.has(item.id) ? cantCompraMap.get(item.id) : cantPendiente;
           return `
-            <tr data-id="${item.id}" class="border-t border-gray-100 ${item.es_adicional ? "bg-amber-50/60" : ""} ${oculto ? "hidden" : ""}">
+            <tr data-id="${item.id}" class="border-t border-gray-100 ${item.es_adicional ? "bg-amber-50/60" : ""} ${noComprar && esCostos ? "bg-gray-50/80 opacity-75" : ""} ${oculto ? "hidden" : ""}">
               ${
                 esCostos
-                  ? `<td class="px-2 text-center"><input type="checkbox" class="pres-chk-compra rounded border-gray-300 text-primary focus:ring-primary disabled:opacity-40" data-item-id="${item.id}" ${checked ? "checked" : ""} ${cantPendiente <= 0 ? 'disabled title="Ya comprado completamente"' : ""} /></td>`
+                  ? `<td class="px-2 text-center"><input type="checkbox" class="pres-chk-compra rounded border-gray-300 text-primary focus:ring-primary disabled:opacity-40" data-item-id="${item.id}" ${checked ? "checked" : ""} ${cantPendiente <= 0 || noComprar ? `disabled title="${noComprar ? "Marcado como No comprar" : "Ya comprado completamente"}"` : ""} /></td>`
                   : ""
               }
               ${v.cols
                 .map((k) =>
                   COL[k].calc
                     ? `<td class="px-2 text-right text-xs tabular-nums text-gray-700" data-calc="${k}"></td>`
-                    : `<td class="px-1">${celdaEditable(k, item)}</td>`
+                    : `<td class="px-1 ${COL[k].t === "check" ? "text-center" : ""}">${celdaEditable(k, item)}</td>`
                 )
                 .join("")}
               ${
                 esCostos
                   ? `<td class="px-2 text-right text-xs tabular-nums text-gray-700">${PCT.fmtCant(cantComprada)}</td>
-                     <td class="px-2 text-right text-xs tabular-nums ${clasePendiente}">${PCT.fmtCant(cantPendiente)}</td>
-                     <td class="px-1 text-right"><input type="number" step="0.01" min="0" data-item-id="${item.id}" value="${cantDef}" placeholder="${cantPendiente}" class="pres-cant-compra w-20 rounded border-gray-300 px-1.5 py-1 text-right text-xs tabular-nums focus:border-primary focus:ring-primary" /></td>`
+                     <td class="px-2 text-right text-xs tabular-nums ${clasePendiente}">${noComprar ? "No req." : PCT.fmtCant(cantPendiente)}</td>
+                     <td class="px-1 text-right"><input type="number" step="0.01" min="0" data-item-id="${item.id}" value="${cantDef}" placeholder="${cantPendiente}" ${noComprar ? "disabled" : ""} class="pres-cant-compra w-20 rounded border-gray-300 px-1.5 py-1 text-right text-xs tabular-nums focus:border-primary focus:ring-primary disabled:bg-gray-100 disabled:text-gray-400" /></td>`
                   : ""
               }
               ${acciones(idx, items.length)}
@@ -568,7 +579,7 @@
         if (c) total += COL[v.resumen].calc(c) || 0;
       });
       const ncols = v.cols.length + (esCostos ? 4 : 0);
-      let tfootHtml = `<tr><td colspan="${Math.max(ncols - 1, 1)}" class="px-3 py-2 text-right uppercase">Total ${v.etiqueta}${v.soloAdicionales ? "" : " (incluye adicionales)"}</td><td class="px-2 py-2 text-right tabular-nums">${formatoMoneda(total)}</td>${M.editaFilas ? "<td></td>" : ""}</tr>`;
+      let tfootHtml = `<tr><td colspan="${Math.max(ncols - 1, 1)}" class="px-3 py-2 text-right uppercase">Total ${v.etiqueta}${v.soloAdicionales ? "" : " (incluye adicionales)"}</td><td class="px-2 py-2 text-right tabular-nums">${formatoMoneda(total)}</td>${tieneColAcciones ? "<td></td>" : ""}</tr>`;
 
       if (esCostos) {
         const { base } = PCT.resumenPresupuesto();
@@ -584,6 +595,7 @@
               }
             </td>
             <td class="px-2 py-2 text-right font-bold text-primary tabular-nums">${formatoMoneda(c.total)}</td>
+            ${tieneColAcciones ? "<td></td>" : ""}
           </tr>`;
       }
       tfoot.innerHTML = tfootHtml;
@@ -625,11 +637,22 @@
           inp.value = item[campo] === null || item[campo] === undefined ? "" : formatearMiles(item[campo]);
           return mostrarAviso("Aún falta ejecutar la migración SQL (migracion_2026-11_comite_mejoras.sql) en Supabase para editar Costo Real Est.", "error");
         }
+        if (campo === "no_requiere_compra" && (error.code === "42703" || error.code === "PGRST204" || /no_requiere_compra/i.test(msg))) {
+          inp.checked = !!item[campo];
+          return mostrarAviso("Ejecuta la migración SQL (migracion_2026-12_reunion13_proyectos_compras.sql) en Supabase para guardar «No comprar».", "error");
+        }
         return manejarError(error, "No se pudo guardar el cambio");
       }
       item[campo] = valor;
-      if (campo === "es_adicional") pintarTabla();
-      else actualizarCalculos();
+      if (campo === "es_adicional" || campo === "no_requiere_compra") {
+        if (campo === "no_requiere_compra" && valor) {
+          seleccionadosCompra.delete(item.id);
+          cantCompraMap.delete(item.id);
+        }
+        pintarTabla();
+      } else {
+        actualizarCalculos();
+      }
       if (["cantidad", "pu_venta", "es_adicional"].includes(campo)) {
         await refrescarProyecto();
         await PCT.recargarEjec();
@@ -642,7 +665,8 @@
     const ordenFinal = () => (PCT.estado.items.length ? Math.max(...PCT.estado.items.map((i) => PCT.num(i.orden))) + 1 : 1);
 
     const crearFila = async (tipo, ordenNuevo, adicional = false) => {
-      const nombres = { capitulo: "Nuevo capítulo", subcapitulo: "Nuevo subcapítulo", item: adicional ? "Ítem adicional" : "Nuevo ítem" };
+      const esAdic = Boolean(adicional || (tipo === "item" && VISTAS[vista]?.soloAdicionales));
+      const nombres = { capitulo: "Nuevo capítulo", subcapitulo: "Nuevo subcapítulo", item: esAdic ? "Ítem adicional" : "Nuevo ítem" };
       const fila = {
         proyecto_id: PCT.estado.proyecto.id,
         tipo,
@@ -650,7 +674,7 @@
         descripcion: nombres[tipo],
         unidad: tipo === "item" ? "un" : null,
         cantidad: tipo === "item" ? 1 : 0,
-        es_adicional: adicional,
+        es_adicional: esAdic,
       };
       const { data, error } = await window.sb.from("presupuesto_items").insert(fila).select().single();
       if (error) return manejarError(error, "No se pudo agregar la fila");
@@ -667,27 +691,84 @@
       }
     };
 
+    const agregarAdicionalRapido = () => {
+      const capitulos = PCT.estado.items.filter((i) => i.tipo === "capitulo");
+      if (!capitulos.length) return crearFila("item", ordenFinal(), true);
+      const modal = PCT.modal({
+        titulo: "Nuevo ítem adicional",
+        ancho: "max-w-md",
+        html: `
+          <div class="space-y-3 text-xs">
+            <p class="text-gray-600">Se agregará como ítem fuera del contrato original. Elige dónde ubicarlo:</p>
+            <div>
+              <label class="mb-1 block font-medium text-gray-700">Ubicación</label>
+              <select id="adic-ubicacion" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary">
+                <option value="__fin__">Al final del presupuesto</option>
+                ${capitulos.map((c) => `<option value="${c.id}">Al final de: ${escapeHtml((c.codigo ? c.codigo + " " : "") + c.descripcion)}</option>`).join("")}
+              </select>
+            </div>
+          </div>`,
+        botones: [
+          { texto: "Cancelar" },
+          {
+            texto: "Agregar adicional",
+            clase: PCT.BTN_PRIMARIO,
+            onClick: async () => {
+              const sel = modal.el.querySelector("#adic-ubicacion")?.value || "__fin__";
+              if (sel === "__fin__") return crearFila("item", ordenFinal(), true);
+              const todos = PCT.estado.items;
+              const idxCap = todos.findIndex((i) => i.id === sel);
+              if (idxCap < 0) return crearFila("item", ordenFinal(), true);
+              let ultimoDelCap = todos[idxCap];
+              let sigTrasCap = null;
+              for (let j = idxCap + 1; j < todos.length; j++) {
+                if (todos[j].tipo === "capitulo") {
+                  sigTrasCap = todos[j];
+                  break;
+                }
+                ultimoDelCap = todos[j];
+              }
+              const ord = sigTrasCap ? (PCT.num(ultimoDelCap.orden) + PCT.num(sigTrasCap.orden)) / 2 : ordenFinal();
+              return crearFila("item", ord, true);
+            },
+          },
+        ],
+      });
+    };
+
     root.querySelectorAll("[data-nuevo]").forEach((b) =>
       b.addEventListener("click", () => {
         const k = b.dataset.nuevo;
-        if (k === "adicional") return crearFila("item", ordenFinal(), true);
+        if (k === "adicional") return agregarAdicionalRapido();
         crearFila(k, ordenFinal(), false);
       })
     );
 
     const moverFila = async (item, dir) => {
-      const lista = PCT.estado.items;
+      const lista = filasVisibles();
       const i = lista.findIndex((x) => x.id === item.id);
       const j = i + dir;
       if (j < 0 || j >= lista.length) return;
       const otro = lista[j];
       const a = PCT.num(item.orden);
       const b = PCT.num(otro.orden);
-      const [r1, r2] = await Promise.all([
-        window.sb.from("presupuesto_items").update({ orden: b }).eq("id", item.id),
-        window.sb.from("presupuesto_items").update({ orden: a }).eq("id", otro.id),
-      ]);
-      if (r1.error || r2.error) return manejarError(r1.error || r2.error, "No se pudo mover la fila");
+      if (a === b) {
+        const full = [...PCT.estado.items];
+        const fi = full.findIndex((x) => x.id === item.id);
+        const fj = full.findIndex((x) => x.id === otro.id);
+        if (fi < 0 || fj < 0) return;
+        [full[fi], full[fj]] = [full[fj], full[fi]];
+        const updates = full.map((it, idx2) => ({ id: it.id, orden: idx2 + 1 })).filter((u, idx2) => PCT.num(full[idx2].orden) !== u.orden);
+        const res = await Promise.all(updates.map((u) => window.sb.from("presupuesto_items").update({ orden: u.orden }).eq("id", u.id)));
+        const err = res.find((r) => r.error)?.error;
+        if (err) return manejarError(err, "No se pudo mover la fila");
+      } else {
+        const [r1, r2] = await Promise.all([
+          window.sb.from("presupuesto_items").update({ orden: b }).eq("id", item.id),
+          window.sb.from("presupuesto_items").update({ orden: a }).eq("id", otro.id),
+        ]);
+        if (r1.error || r2.error) return manejarError(r1.error || r2.error, "No se pudo mover la fila");
+      }
       await PCT.recargarItems();
       pintarTabla();
     };
@@ -735,7 +816,10 @@
         if (!ok) return;
         const { error } = await window.sb.from("presupuesto_items").delete().eq("id", item.id);
         if (error) return manejarError(error, "No se pudo eliminar");
+        seleccionadosCompra.delete(item.id);
+        cantCompraMap.delete(item.id);
         await PCT.recargarItems();
+        if (esCostos) await cargarComprado();
         pintarTabla();
         await refrescarProyecto();
       }
@@ -858,6 +942,7 @@
         const p = PCT.estado.proyecto;
         const itemsSeleccionados = PCT.estado.items.filter((i) => i.tipo === "item" && seleccionadosCompra.has(i.id));
         const conCantidad = itemsSeleccionados
+          .filter((i) => !i.no_requiere_compra)
           .map((i) => {
             const cantPend = Math.max(0, PCT.num(i.cantidad) - (cantCompradaMap.get(i.id) || 0));
             return {
@@ -905,6 +990,7 @@
               solicitud_id: sol.id,
               presupuesto_item_id: item.id,
               codigo: item.codigo || null,
+              referencia: item.referencia || null,
               descripcion: item.descripcion,
               unidad: item.unidad || "Und",
               cantidad_presupuestada: PCT.num(item.cantidad),
@@ -912,7 +998,11 @@
               costo_presupuestado_unit: c ? c.cuMatIva : PCT.num(item.cu_material),
             };
           });
-          const { error: errIt } = await window.sb.from("compras_solicitud_items").insert(rows);
+          let { error: errIt } = await window.sb.from("compras_solicitud_items").insert(rows);
+          if (errIt && (errIt.code === "42703" || errIt.code === "PGRST204" || /referencia/i.test(String(errIt.message || "")))) {
+            const rowsSinRef = rows.map(({ referencia, ...rest }) => rest);
+            ({ error: errIt } = await window.sb.from("compras_solicitud_items").insert(rowsSinRef));
+          }
           if (errIt) throw errIt;
 
           if (typeof window.PCT_NOTIFICAR === "function") {

@@ -30,6 +30,17 @@
 
   const MESES_CORTOS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
+  const descargarBlob = (blob, nombreArchivo) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nombreArchivo;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
   const sumarDias = (iso, dias) => {
     const d = new Date((iso || PCT.hoyISO()) + "T00:00:00");
     d.setDate(d.getDate() + dias);
@@ -447,10 +458,27 @@
       const minFecha = p.fecha_inicio && p.fecha_inicio < todasIni[0] ? p.fecha_inicio : todasIni[0];
       const maxFecha = todasFin[todasFin.length - 1];
       const totalDiasRango = Math.max(1, diffDias(minFecha, maxFecha) + 1);
+      const hoyIso = PCT.hoyISO();
 
       const meses = construirMesesGantt(minFecha, maxFecha);
       const totalSemanas = meses.length * 4;
       const anchoTimelinePx = Math.max(560, totalSemanas * 46);
+      const primerMes = meses[0];
+      const ultimoMes = meses[meses.length - 1];
+      const minMesIso = `${primerMes.year}-${String(primerMes.month + 1).padStart(2, "0")}-01`;
+      const maxMesIso = `${ultimoMes.year}-${String(ultimoMes.month + 1).padStart(2, "0")}-${String(ultimoMes.diasMes).padStart(2, "0")}`;
+      const hoyLeftPct =
+        hoyIso >= minMesIso && hoyIso <= maxMesIso
+          ? Math.max(0, Math.min(99.5, (fechaAPosSemana(hoyIso, meses, false) / totalSemanas) * 100))
+          : null;
+      const lineaHoyHtml =
+        hoyLeftPct !== null
+          ? `<div class="pointer-events-none absolute top-0 bottom-0 z-10 border-l-2 border-red-500/80" style="left:${hoyLeftPct.toFixed(2)}%;"></div>`
+          : "";
+      const lineaHoyHeaderHtml =
+        hoyLeftPct !== null
+          ? `<div class="pointer-events-none absolute top-0 bottom-0 z-20 border-l-2 border-red-500" style="left:${hoyLeftPct.toFixed(2)}%;" title="Hoy: ${formatoFecha(hoyIso)}"><span class="absolute -translate-x-1/2 top-0.5 rounded bg-red-600 px-1 py-0.5 text-[9px] font-bold text-white shadow">Hoy</span></div>`
+          : "";
 
       const headerMeses = meses
         .map(
@@ -498,7 +526,8 @@
                 <span class="text-xs font-bold uppercase tracking-wide">${f.orden ? `${f.orden}. ` : ""}${escapeHtml(f.label)}</span>
                 <span class="text-[10px] font-semibold opacity-75">${grupo.length} act. · ${promFase}%</span>
               </div>
-              <div class="flex-1 grid border-l border-gray-200" style="min-width:${anchoTimelinePx}px; grid-template-columns: repeat(${totalSemanas}, minmax(0, 1fr));">
+              <div class="relative flex-1 grid border-l border-gray-200" style="min-width:${anchoTimelinePx}px; grid-template-columns: repeat(${totalSemanas}, minmax(0, 1fr));">
+                ${lineaHoyHtml}
                 ${Array.from({ length: totalSemanas }).map(() => `<div class="border-l border-gray-200/50"></div>`).join("")}
               </div>
             </div>`;
@@ -514,6 +543,15 @@
 
               const esHito = Boolean(t.es_hito_facturacion);
               const montoHito = PCT.num(t.monto_facturacion_estimado);
+              const atrasada = Boolean(tieneFechas && t.fecha_fin < hoyIso && prog < 100 && t.estado !== "completada");
+              const critica = Boolean(tieneFechas && !atrasada && t.fecha_fin === maxFecha);
+              const barClase = atrasada
+                ? "bg-red-600 ring-2 ring-red-300"
+                : esHito
+                  ? "bg-amber-500 ring-2 ring-amber-300"
+                  : critica
+                    ? `${est.bar} ring-2 ring-rose-400`
+                    : est.bar;
 
               let barraHtml = `<span class="px-3 text-[10px] italic text-gray-400">Sin fechas asignadas</span>`;
               if (tieneFechas) {
@@ -525,9 +563,9 @@
 
                 barraHtml = `
                   <div class="relative z-10 w-full h-6 flex items-center">
-                    <div class="absolute top-0.5 bottom-0.5 rounded-md ${esHito ? "bg-amber-500 ring-2 ring-amber-300" : est.bar} shadow-sm overflow-hidden flex items-center"
+                    <div class="absolute top-0.5 bottom-0.5 rounded-md ${barClase} shadow-sm overflow-hidden flex items-center"
                       style="left:${leftPct.toFixed(2)}%; width:${widthPct.toFixed(2)}%;"
-                      title="${edtLabel} · ${escapeHtml(t.titulo)}: ${formatoFecha(t.fecha_inicio)} → ${formatoFecha(t.fecha_fin)} (${dur}d · ${prog}%)${esHito ? ` · 💰 Hito facturación${montoHito > 0 ? " " + formatoMoneda(montoHito) : ""}` : ""}">
+                      title="${edtLabel} · ${escapeHtml(t.titulo)}: ${formatoFecha(t.fecha_inicio)} → ${formatoFecha(t.fecha_fin)} (${dur}d · ${prog}%)${atrasada ? " · ATRASADA" : critica ? " · RUTA CRÍTICA" : ""}${esHito ? ` · 💰 Hito facturación${montoHito > 0 ? " " + formatoMoneda(montoHito) : ""}` : ""}">
                       <div class="h-full bg-black/20 transition-all" style="width:${prog}%"></div>
                       ${
                         barraAngosta
@@ -544,12 +582,13 @@
               }
 
               return `
-                <div class="flex items-stretch border-t border-gray-100 hover:bg-gray-50/80 ${esHito ? "bg-amber-50/30" : ""}">
+                <div class="flex items-stretch border-t border-gray-100 hover:bg-gray-50/80 ${atrasada ? "bg-red-50/35" : esHito ? "bg-amber-50/30" : ""}">
                   <div class="w-[300px] shrink-0 px-3 py-2 flex items-center gap-2">
-                    <span class="inline-flex min-w-[34px] justify-center rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-gray-700">${edtLabel}</span>
+                    <span class="inline-flex min-w-[34px] justify-center rounded ${atrasada ? "bg-red-100 text-red-800" : "bg-gray-100 text-gray-700"} px-1.5 py-0.5 font-mono text-[10px] font-bold">${edtLabel}</span>
                     <div class="min-w-0 flex-1">
                       <div class="flex items-center gap-1.5">
-                        <p class="truncate text-xs font-semibold text-gray-800" title="${escapeHtml(t.titulo)}">${escapeHtml(t.titulo)}</p>
+                        <p class="truncate text-xs font-semibold ${atrasada ? "text-red-900" : "text-gray-800"}" title="${escapeHtml(t.titulo)}">${escapeHtml(t.titulo)}</p>
+                        ${atrasada ? `<span class="shrink-0 rounded-full bg-red-100 border border-red-200 px-1.5 py-0.5 text-[9px] font-bold text-red-800">Atrasada</span>` : critica ? `<span class="shrink-0 rounded-full bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[9px] font-bold text-rose-700">Ruta crítica</span>` : ""}
                         ${esHito ? `<span class="shrink-0 rounded-full bg-amber-100 border border-amber-200 px-1.5 py-0.5 text-[9px] font-bold text-amber-900">💰 Hito facturación</span>` : ""}
                       </div>
                       <p class="truncate text-[10px] text-gray-400">${escapeHtml(t.responsable || "Sin responsable")}${dur ? ` · ${dur}d` : ""}${esHito && montoHito > 0 ? ` · ${formatoMoneda(montoHito)}` : ""}</p>
@@ -559,6 +598,7 @@
                     <div class="absolute inset-0 grid pointer-events-none" style="grid-template-columns: repeat(${totalSemanas}, minmax(0, 1fr));">
                       ${gridLineasFondo}
                     </div>
+                    ${lineaHoyHtml}
                     ${barraHtml}
                   </div>
                 </div>`;
@@ -577,7 +617,8 @@
                 <div class="w-[300px] shrink-0 px-3 py-2 flex items-center text-[11px] font-bold uppercase text-gray-500">
                   EDT · Actividad / Responsable
                 </div>
-                <div class="flex-1 grid" style="min-width:${anchoTimelinePx}px; grid-template-columns: repeat(${totalSemanas}, minmax(0, 1fr));">
+                <div class="relative flex-1 grid" style="min-width:${anchoTimelinePx}px; grid-template-columns: repeat(${totalSemanas}, minmax(0, 1fr));">
+                  ${lineaHoyHeaderHtml}
                   ${headerMeses}
                   ${headerSemanas}
                 </div>
@@ -589,7 +630,10 @@
             <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded bg-slate-400"></span> Pendiente</span>
             <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded bg-primary"></span> En curso</span>
             <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded bg-emerald-500"></span> Completada</span>
+            <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded bg-red-600"></span> Atrasada</span>
+            <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded border-2 border-rose-400 bg-white"></span> Ruta crítica</span>
             <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded bg-amber-500"></span> 💰 Hito facturación</span>
+            <span class="flex items-center gap-1.5"><span class="inline-block h-3 w-0.5 bg-red-500"></span> Hoy (${formatoFecha(hoyIso)})</span>
             <span class="ml-auto text-[10px]">Duración total del rango: ${totalDiasRango} días</span>
           </div>
         </div>`;
@@ -826,44 +870,163 @@
       if (!window.jspdf?.jsPDF) {
         return mostrarAviso("Librería PDF no disponible en esta página", "error");
       }
-      const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter" });
-      doc.setFontSize(14);
-      doc.text(`Cronograma de Obra · ${p.nombre}`, 14, 15);
-      doc.setFontSize(9);
-      doc.setTextColor(100);
-      doc.text(
-        `Cliente: ${p.clientes?.nombre || "—"}   |   Contrato: ${p.numero_contrato || "—"}   |   Fecha: ${formatoFecha(PCT.hoyISO())}`,
-        14,
-        21
-      );
+      try {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter" });
+        const hoyIso = PCT.hoyISO();
+        doc.setFontSize(14);
+        doc.text(`Cronograma de Obra · ${p.nombre || ""}`, 14, 15);
+        doc.setFontSize(9);
+        doc.setTextColor(100);
+        doc.text(
+          `Cliente: ${p.clientes?.nombre || "—"}   |   Contrato: ${p.numero_contrato || "—"}   |   Fecha: ${formatoFecha(hoyIso)}`,
+          14,
+          21
+        );
 
-      const filas = tareas.map((t, idx) => {
-        const dur = calcularDuracion(t.fecha_inicio, t.fecha_fin);
-        return [
-          t.edt || String(idx + 1),
-          FASES[t.fase]?.label || t.fase,
-          t.titulo,
-          t.responsable || "—",
-          formatoFecha(t.fecha_inicio),
-          formatoFecha(t.fecha_fin),
-          dur !== null ? `${dur} d` : "—",
-          `${PCT.num(t.progreso)}%`,
-          ESTADOS_TAREA[t.estado]?.label || t.estado,
-        ];
-      });
+        const filas = tareas.map((t, idx) => {
+          const dur = calcularDuracion(t.fecha_inicio, t.fecha_fin);
+          return [
+            t.edt || String(idx + 1),
+            FASES[t.fase]?.label || t.fase,
+            t.titulo,
+            t.responsable || "—",
+            formatoFecha(t.fecha_inicio),
+            formatoFecha(t.fecha_fin),
+            dur !== null ? `${dur} d` : "—",
+            `${PCT.num(t.progreso)}%`,
+            ESTADOS_TAREA[t.estado]?.label || t.estado,
+          ];
+        });
 
-      doc.autoTable({
-        startY: 26,
-        head: [["N° EDT", "Fase", "Actividad", "Responsable", "Inicio", "Fin", "Duración (días)", "Avance", "Estado"]],
-        body: filas,
-        styles: { fontSize: 8, cellPadding: 2.5 },
-        headStyles: { fillColor: [19, 91, 236] },
-      });
+        doc.autoTable({
+          startY: 26,
+          head: [["N° EDT", "Fase", "Actividad", "Responsable", "Inicio", "Fin", "Duración (días)", "Avance", "Estado"]],
+          body: filas,
+          styles: { fontSize: 8, cellPadding: 2.5 },
+          headStyles: { fillColor: [19, 91, 236] },
+        });
 
-      const nombreArchivo = `Cronograma_${(p.nombre || "Proyecto").replace(/[^\w\-]+/g, "_")}.pdf`;
-      doc.save(nombreArchivo);
-      mostrarAviso("Cronograma PDF exportado.", "exito");
+        // Diagrama de Gantt en hoja dedicada
+        const conFechas = tareas.filter((t) => t.fecha_inicio && t.fecha_fin);
+        if (conFechas.length) {
+          const todasIni = conFechas.map((t) => t.fecha_inicio).sort();
+          const todasFin = conFechas.map((t) => t.fecha_fin).sort();
+          const minFecha = p.fecha_inicio && p.fecha_inicio < todasIni[0] ? p.fecha_inicio : todasIni[0];
+          const maxFecha = todasFin[todasFin.length - 1];
+          const meses = construirMesesGantt(minFecha, maxFecha);
+          const totalSemanas = Math.max(4, meses.length * 4);
+          const primerMes = meses[0];
+          const ultimoMes = meses[meses.length - 1];
+          const minMesIso = `${primerMes.year}-${String(primerMes.month + 1).padStart(2, "0")}-01`;
+          const maxMesIso = `${ultimoMes.year}-${String(ultimoMes.month + 1).padStart(2, "0")}-${String(ultimoMes.diasMes).padStart(2, "0")}`;
+          const hoyPos = hoyIso >= minMesIso && hoyIso <= maxMesIso ? fechaAPosSemana(hoyIso, meses, false) : null;
+
+          const labelX = 14;
+          const labelW = 72;
+          const gridX = 88;
+          const gridW = 177;
+          const rowH = 6.5;
+
+          const dibujarEncabezadoGantt = () => {
+            doc.setTextColor(17, 24, 39);
+            doc.setFontSize(12);
+            doc.text(`Diagrama de Gantt · ${p.nombre || ""}`, 14, 14);
+            doc.setFontSize(8);
+            doc.setTextColor(100);
+            doc.text(`Rango: ${formatoFecha(minFecha)} → ${formatoFecha(maxFecha)}   |   Línea roja: Hoy (${formatoFecha(hoyIso)})`, 14, 19);
+
+            const hdrY = 23;
+            const hdrH = 7;
+            doc.setFillColor(243, 244, 246);
+            doc.rect(labelX, hdrY, labelW + gridW, hdrH, "F");
+            doc.setDrawColor(209, 213, 219);
+            doc.rect(labelX, hdrY, labelW + gridW, hdrH);
+            doc.setFontSize(7.5);
+            doc.setTextColor(55, 65, 81);
+            doc.text("EDT · Actividad", labelX + 2, hdrY + 4.7);
+
+            const mesW = gridW / meses.length;
+            meses.forEach((m, mi) => {
+              const mx = gridX + mi * mesW;
+              doc.setDrawColor(209, 213, 219);
+              doc.line(mx, hdrY, mx, hdrY + hdrH);
+              doc.text(m.label, mx + mesW / 2, hdrY + 4.7, { align: "center" });
+            });
+            return hdrY + hdrH;
+          };
+
+          doc.addPage();
+          let y = dibujarEncabezadoGantt();
+
+          tareas.forEach((t, idx) => {
+            if (y + rowH > 198) {
+              doc.addPage();
+              y = dibujarEncabezadoGantt();
+            }
+            const prog = Math.max(0, Math.min(100, PCT.num(t.progreso)));
+            const edtTxt = `${t.edt || idx + 1} · ${t.titulo || ""}`;
+            const labelCorto = edtTxt.length > 42 ? edtTxt.slice(0, 40) + "…" : edtTxt;
+
+            doc.setDrawColor(229, 231, 235);
+            doc.line(labelX, y + rowH, labelX + labelW + gridW, y + rowH);
+            doc.setFontSize(7);
+            doc.setTextColor(31, 41, 55);
+            doc.text(labelCorto, labelX + 1.5, y + 4.4);
+
+            const mesW = gridW / meses.length;
+            meses.forEach((_, mi) => {
+              doc.setDrawColor(243, 244, 246);
+              doc.line(gridX + mi * mesW, y, gridX + mi * mesW, y + rowH);
+            });
+
+            if (t.fecha_inicio && t.fecha_fin) {
+              const startPos = fechaAPosSemana(t.fecha_inicio, meses, false);
+              const endPos = fechaAPosSemana(t.fecha_fin, meses, true);
+              const bx = gridX + (startPos / totalSemanas) * gridW;
+              const bw = Math.max(2, Math.min(gridX + gridW - bx, ((endPos - startPos) / totalSemanas) * gridW));
+              const atrasada = t.fecha_fin < hoyIso && prog < 100 && t.estado !== "completada";
+              const color = atrasada
+                ? [220, 38, 38]
+                : t.es_hito_facturacion
+                  ? [245, 158, 11]
+                  : t.estado === "completada"
+                    ? [16, 185, 129]
+                    : t.estado === "en_curso"
+                      ? [19, 91, 236]
+                      : [148, 163, 184];
+              doc.setFillColor(color[0], color[1], color[2]);
+              doc.roundedRect(bx, y + 1.3, bw, rowH - 2.6, 0.8, 0.8, "F");
+              if (prog > 0) {
+                doc.setFillColor(Math.max(0, color[0] - 35), Math.max(0, color[1] - 35), Math.max(0, color[2] - 35));
+                doc.roundedRect(bx, y + 1.3, bw * (prog / 100), rowH - 2.6, 0.8, 0.8, "F");
+              }
+              doc.setFontSize(6.5);
+              if (bw >= 12) {
+                doc.setTextColor(255, 255, 255);
+                doc.text(`${prog}%`, bx + 1.5, y + 4.3);
+              } else {
+                doc.setTextColor(55, 65, 81);
+                doc.text(`${prog}%`, Math.min(gridX + gridW - 7, bx + bw + 1.2), y + 4.3);
+              }
+            }
+
+            if (hoyPos !== null) {
+              const hx = gridX + (hoyPos / totalSemanas) * gridW;
+              doc.setDrawColor(239, 68, 68);
+              doc.line(hx, y, hx, y + rowH);
+            }
+            y += rowH;
+          });
+        }
+
+        const nombreArchivo = `Cronograma_${(p.nombre || "Proyecto").replace(/[^\w\-]+/g, "_")}.pdf`;
+        const pdfBlob = doc.output("blob");
+        descargarBlob(pdfBlob, nombreArchivo);
+        mostrarAviso("Cronograma PDF exportado.", "exito");
+      } catch (err) {
+        manejarError(err, "No se pudo exportar el PDF del cronograma");
+      }
     };
 
     const exportarExcel = async () => {
@@ -880,46 +1043,53 @@
       if (!window.XLSX) {
         return mostrarAviso("Librería Excel no disponible en esta página", "error");
       }
-
-      const encabezado = [
-        [`Cronograma de Obra · ${p.nombre || ""}`],
-        [`Cliente: ${p.clientes?.nombre || "—"}`, `Contrato: ${p.numero_contrato || "—"}`, `Fecha: ${formatoFecha(PCT.hoyISO())}`],
-        [],
-        ["N° EDT", "Fase", "Actividad", "Responsable", "Inicio", "Fin", "Duración (días)", "Avance (%)", "Estado"],
-      ];
-
-      const filas = tareas.map((t, idx) => {
-        const dur = calcularDuracion(t.fecha_inicio, t.fecha_fin);
-        return [
-          t.edt || String(idx + 1),
-          FASES[t.fase]?.label || t.fase,
-          t.titulo,
-          t.responsable || "—",
-          t.fecha_inicio ? formatoFecha(t.fecha_inicio) : "—",
-          t.fecha_fin ? formatoFecha(t.fecha_fin) : "—",
-          dur !== null ? dur : "—",
-          PCT.num(t.progreso),
-          ESTADOS_TAREA[t.estado]?.label || t.estado,
+      try {
+        const encabezado = [
+          [`Cronograma de Obra · ${p.nombre || ""}`],
+          [`Cliente: ${p.clientes?.nombre || "—"}`, `Contrato: ${p.numero_contrato || "—"}`, `Fecha: ${formatoFecha(PCT.hoyISO())}`],
+          [],
+          ["N° EDT", "Fase", "Actividad", "Responsable", "Inicio", "Fin", "Duración (días)", "Avance (%)", "Estado"],
         ];
-      });
 
-      const ws = window.XLSX.utils.aoa_to_sheet([...encabezado, ...filas]);
-      ws["!cols"] = [
-        { wch: 10 },
-        { wch: 18 },
-        { wch: 38 },
-        { wch: 24 },
-        { wch: 14 },
-        { wch: 14 },
-        { wch: 16 },
-        { wch: 12 },
-        { wch: 14 },
-      ];
-      const wb = window.XLSX.utils.book_new();
-      window.XLSX.utils.book_append_sheet(wb, ws, "Cronograma");
-      const nombreArchivo = `Cronograma_${(p.nombre || "Proyecto").replace(/[^\w\-]+/g, "_")}.xlsx`;
-      window.XLSX.writeFile(wb, nombreArchivo);
-      mostrarAviso("Cronograma Excel exportado.", "exito");
+        const filas = tareas.map((t, idx) => {
+          const dur = calcularDuracion(t.fecha_inicio, t.fecha_fin);
+          return [
+            t.edt || String(idx + 1),
+            FASES[t.fase]?.label || t.fase,
+            t.titulo,
+            t.responsable || "—",
+            t.fecha_inicio ? formatoFecha(t.fecha_inicio) : "—",
+            t.fecha_fin ? formatoFecha(t.fecha_fin) : "—",
+            dur !== null ? dur : "—",
+            PCT.num(t.progreso),
+            ESTADOS_TAREA[t.estado]?.label || t.estado,
+          ];
+        });
+
+        const ws = window.XLSX.utils.aoa_to_sheet([...encabezado, ...filas]);
+        ws["!cols"] = [
+          { wch: 10 },
+          { wch: 18 },
+          { wch: 38 },
+          { wch: 24 },
+          { wch: 14 },
+          { wch: 14 },
+          { wch: 16 },
+          { wch: 12 },
+          { wch: 14 },
+        ];
+        const wb = window.XLSX.utils.book_new();
+        window.XLSX.utils.book_append_sheet(wb, ws, "Cronograma");
+        const nombreArchivo = `Cronograma_${(p.nombre || "Proyecto").replace(/[^\w\-]+/g, "_")}.xlsx`;
+        const arrayBuf = window.XLSX.write(wb, { bookType: "xlsx", type: "array" });
+        const xlsxBlob = new Blob([arrayBuf], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        });
+        descargarBlob(xlsxBlob, nombreArchivo);
+        mostrarAviso("Cronograma Excel exportado.", "exito");
+      } catch (err) {
+        manejarError(err, "No se pudo exportar el Excel del cronograma");
+      }
     };
 
     root.querySelector("#crono-btn-lista").addEventListener("click", () => {

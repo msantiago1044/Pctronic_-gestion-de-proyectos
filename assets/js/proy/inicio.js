@@ -62,7 +62,8 @@
     </div>`;
   const input = (id, tipo = "text", attrs = "") => `<input id="${id}" type="${tipo}" ${attrs} class="${CLASE_INPUT}" />`;
   const pct = (id, ayuda, etiqueta) =>
-    campo(id, etiqueta, `<div class="relative">${input(id, "number", 'min="0" step="0.001" inputmode="decimal"')}<span class="pointer-events-none absolute inset-y-0 right-8 flex items-center text-xs text-gray-400">%</span></div>`, ayuda);
+    campo(id, etiqueta, `<div class="relative">${input(id, "number", 'min="0" step="0.1" inputmode="decimal"')}<span class="pointer-events-none absolute inset-y-0 right-8 flex items-center text-xs text-gray-400">%</span></div>`, ayuda);
+  const fmtPctClean = (v) => (v === null || v === undefined || v === "" ? "" : Math.round(Number(v) * 100) / 100);
 
   PCT.formInicioHtml = () => `
     <div class="space-y-6">
@@ -135,8 +136,9 @@
           <div class="aiu-only">${pct("f_administracion_porcentaje", "Sobre costo directo de venta.", "Administración (A)")}</div>
           <div class="aiu-only">${pct("f_imprevistos_porcentaje", "", "Imprevistos (I)")}</div>
           <div class="aiu-only">${pct("f_utilidad_porcentaje", "", "Utilidad (U)")}</div>
-          ${pct("f_anticipo_porcentaje", "Se amortiza en cada acta.", "Anticipo pactado")}
-          ${campo("f_anticipo_recibido", "Anticipo recibido ($)", `<input id="f_anticipo_recibido" inputmode="numeric" class="input-moneda ${CLASE_INPUT}" />`, "Digítalo cuando entre.")}
+          ${pct("f_anticipo_porcentaje", "Calcula el 30% del total con impuestos.", "Anticipo pactado")}
+          ${campo("f_anticipo_recibido", "Anticipo recibido ($)", `<div class="flex gap-1.5"><input id="f_anticipo_recibido" inputmode="numeric" class="input-moneda ${CLASE_INPUT}" /><button type="button" id="btn-calc-anticipo" title="Calcular según % pactado" class="shrink-0 rounded-lg border border-gray-300 bg-gray-50 px-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-100">Auto</button></div>`, "Editable cuando entra el pago.")}
+          ${campo("f_retencion_garantia_porcentaje", "Retención de garantía (%)", `<div class="flex gap-1.5"><div class="relative flex-1"><input id="f_retencion_garantia_porcentaje" type="number" min="0" max="100" step="0.1" inputmode="decimal" class="${CLASE_INPUT}" /><span class="pointer-events-none absolute inset-y-0 right-8 flex items-center text-xs text-gray-400">%</span></div><button type="button" id="btn-toggle-retegarantia" class="shrink-0 rounded-lg border border-gray-300 bg-gray-50 px-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-100">10%</button></div>`, "Descontada en cada acta y cobrada al liquidar.")}
           ${pct("f_impuestos_porcentaje", "Sobre costo directo.", "Impuestos")}
           ${pct("f_polizas_porcentaje", "Sobre total del contrato.", "Pólizas")}
           ${pct("f_legales_porcentaje", "Sobre costo directo.", "Gastos legales")}
@@ -182,16 +184,17 @@
       f_contratista_principal_id: p?.contratista_principal_id ?? "",
       f_estado: p?.estado ?? "sin_iniciar",
       f_tipo_contrato: p?.tipo_contrato ?? "aiu",
-      f_iva_porcentaje: p?.iva_porcentaje ?? 19,
+      f_iva_porcentaje: fmtPctClean(p?.iva_porcentaje ?? 19),
       f_iva_materiales: p ? (p.iva_materiales ? "1" : "0") : "1",
-      f_administracion_porcentaje: p?.administracion_porcentaje ?? 8,
-      f_imprevistos_porcentaje: p?.imprevistos_porcentaje ?? 3,
-      f_utilidad_porcentaje: p?.utilidad_porcentaje ?? 5,
-      f_anticipo_porcentaje: p?.anticipo_porcentaje ?? 30,
-      f_impuestos_porcentaje: p?.impuestos_porcentaje ?? 5.1,
-      f_polizas_porcentaje: p?.polizas_porcentaje ?? 1.5,
-      f_legales_porcentaje: p?.legales_porcentaje ?? 0.1,
-      f_recargo_hora_extra_porcentaje: p?.recargo_hora_extra_porcentaje ?? 25,
+      f_administracion_porcentaje: fmtPctClean(p?.administracion_porcentaje ?? 8),
+      f_imprevistos_porcentaje: fmtPctClean(p?.imprevistos_porcentaje ?? 3),
+      f_utilidad_porcentaje: fmtPctClean(p?.utilidad_porcentaje ?? 5),
+      f_anticipo_porcentaje: fmtPctClean(p?.anticipo_porcentaje ?? 30),
+      f_retencion_garantia_porcentaje: fmtPctClean(p?.retencion_garantia_porcentaje ?? 0),
+      f_impuestos_porcentaje: fmtPctClean(p?.impuestos_porcentaje ?? 5.1),
+      f_polizas_porcentaje: fmtPctClean(p?.polizas_porcentaje ?? 1.5),
+      f_legales_porcentaje: fmtPctClean(p?.legales_porcentaje ?? 0.1),
+      f_recargo_hora_extra_porcentaje: fmtPctClean(p?.recargo_hora_extra_porcentaje ?? 25),
       f_notas: p?.notas ?? "",
     };
     Object.entries(valores).forEach(([id, v]) => {
@@ -271,7 +274,37 @@
       cargarUsuariosCoord().then((lista) => pintarOpcionesCoord(lista));
     }
 
-    establecerValorMoneda(q("f_anticipo_recibido"), p?.anticipo_recibido || 0);
+    const recalcularAnticipoAuto = () => {
+      const pctAnt = PCT.num(q("f_anticipo_porcentaje")?.value);
+      const c = p ? PCT.contrato({ ...p, ...PCT.leerFormInicio(root) }) : { total: 0 };
+      const monto = Math.round(PCT.num(c.total) * (pctAnt / 100));
+      if (q("f_anticipo_recibido") && monto >= 0) {
+        establecerValorMoneda(q("f_anticipo_recibido"), monto);
+      }
+    };
+    const pctInp = q("f_anticipo_porcentaje");
+    if (pctInp && !pctInp.dataset.wiredAnt) {
+      pctInp.dataset.wiredAnt = "1";
+      pctInp.addEventListener("change", () => {
+        if (PCT.num(q("f_anticipo_recibido")?.value) === 0 || p) recalcularAnticipoAuto();
+      });
+    }
+    const btnCalcAnt = q("btn-calc-anticipo");
+    if (btnCalcAnt && !btnCalcAnt.dataset.wired) {
+      btnCalcAnt.dataset.wired = "1";
+      btnCalcAnt.addEventListener("click", recalcularAnticipoAuto);
+    }
+    const btnToggleRete = q("btn-toggle-retegarantia");
+    if (btnToggleRete && !btnToggleRete.dataset.wired) {
+      btnToggleRete.dataset.wired = "1";
+      btnToggleRete.addEventListener("click", () => {
+        const inp = q("f_retencion_garantia_porcentaje");
+        if (!inp) return;
+        inp.value = PCT.num(inp.value) > 0 ? "0" : "10";
+      });
+    }
+
+    establecerValorMoneda(q("f_anticipo_recibido"), Math.round(PCT.num(p?.anticipo_recibido)));
     const tipos = new Set(p?.tipo_proyecto || []);
     root.querySelectorAll(".f-tipo").forEach((c) => (c.checked = tipos.has(c.value)));
 
@@ -317,6 +350,7 @@
       utilidad_porcentaje: esAiu ? n("f_utilidad_porcentaje") : 0,
       anticipo_porcentaje: n("f_anticipo_porcentaje"),
       anticipo_recibido: valorMoneda(q("f_anticipo_recibido")),
+      retencion_garantia_porcentaje: n("f_retencion_garantia_porcentaje"),
       impuestos_porcentaje: n("f_impuestos_porcentaje"),
       polizas_porcentaje: n("f_polizas_porcentaje"),
       legales_porcentaje: n("f_legales_porcentaje"),
@@ -378,14 +412,26 @@
       if (!payload.empresa_id) return mostrarAviso("Selecciona la empresa propia del proyecto.", "error");
       const prevCoordId = PCT.estado.proyecto?.coordinador_id || null;
 
-      let { error } = await window.sb.from("proyectos").update(payload).eq("id", PCT.estado.proyecto.id);
-      if (error && esErrorColumnaCoord(error)) {
-        tieneColsCoordinador = false;
-        const { coordinador_id, coordinador_nombre, ...payloadFallback } = payload;
-        const retry = await window.sb.from("proyectos").update(payloadFallback).eq("id", PCT.estado.proyecto.id);
+      let { data: updatedRows, error } = await window.sb
+        .from("proyectos")
+        .update(payload)
+        .eq("id", PCT.estado.proyecto.id)
+        .select("id");
+      if (error && (esErrorColumnaCoord(error) || /retencion_garantia_porcentaje/i.test(String(error.message || "")))) {
+        if (esErrorColumnaCoord(error)) tieneColsCoordinador = false;
+        const { coordinador_id, coordinador_nombre, retencion_garantia_porcentaje, ...payloadFallback } = payload;
+        const retry = await window.sb
+          .from("proyectos")
+          .update(tieneColsCoordinador === false ? payloadFallback : { ...payloadFallback, ...(coordinador_id !== undefined ? { coordinador_id, coordinador_nombre } : {}) })
+          .eq("id", PCT.estado.proyecto.id)
+          .select("id");
+        updatedRows = retry.data;
         error = retry.error;
       }
       if (error) return manejarError(error, "No se pudo guardar el proyecto");
+      if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+        return mostrarAviso("No tienes permisos para modificar este proyecto (verifica coordinador asignado o políticas RLS).", "error");
+      }
 
       const nuevoCoordId = payload.coordinador_id || null;
       await PCT.recargarProyecto();
@@ -407,21 +453,23 @@
     const pintarContrato = () => {
       const c = PCT.contrato();
       const p = PCT.estado.proyecto;
+      const fmtPctLimpio = (v) => `${Math.round(PCT.num(v) * 100) / 100}%`;
       const fila = (t, v, fuerte = false) =>
-        `<div class="flex items-baseline justify-between gap-3 py-1.5 ${fuerte ? "border-t border-gray-200 pt-2.5 font-bold text-gray-900" : "text-gray-600"}"><dt>${t}</dt><dd class="tabular-nums">${formatoMoneda(v)}</dd></div>`;
+        `<div class="flex items-baseline justify-between gap-3 py-1.5 ${fuerte ? "border-t border-gray-200 pt-2.5 font-bold text-gray-900" : "text-gray-600"}"><dt>${t}</dt><dd class="tabular-nums">${formatoMoneda(Math.round(PCT.num(v)))}</dd></div>`;
       root.querySelector("#panel-contrato").innerHTML = `
         <h3 class="mb-1 text-base font-bold text-gray-900">Valor del contrato <span class="text-xs font-normal text-gray-400">(calculado)</span></h3>
         <p class="mb-3 text-xs text-gray-400">Sale de la Cotización: cantidad × precio unitario de cada ítem, más los impuestos del tipo de contrato.</p>
         <dl class="text-sm">
           ${fila("Subtotal cotización (costo directo)", c.cd)}
-          ${p.tipo_contrato === "aiu" ? fila(`Administración (${p.administracion_porcentaje}%)`, c.admin) + fila(`Imprevistos (${p.imprevistos_porcentaje}%)`, c.imprev) + fila(`Utilidad (${p.utilidad_porcentaje}%)`, c.util) : ""}
-          ${fila(p.tipo_contrato === "aiu" ? `IVA sobre utilidad (${p.iva_porcentaje}%)` : `IVA (${p.iva_porcentaje}%)`, c.iva)}
+          ${p.tipo_contrato === "aiu" ? fila(`Administración (${fmtPctLimpio(p.administracion_porcentaje)})`, c.admin) + fila(`Imprevistos (${fmtPctLimpio(p.imprevistos_porcentaje)})`, c.imprev) + fila(`Utilidad (${fmtPctLimpio(p.utilidad_porcentaje)})`, c.util) : ""}
+          ${fila(p.tipo_contrato === "aiu" ? `IVA sobre utilidad (${fmtPctLimpio(p.iva_porcentaje)})` : `IVA (${fmtPctLimpio(p.iva_porcentaje)})`, c.iva)}
           ${fila("TOTAL CONTRATO", c.total, true)}
         </dl>
         <dl class="mt-4 border-t border-dashed border-gray-200 pt-3 text-sm">
           ${fila("Ingreso sin IVA", c.ingreso)}
-          ${fila(`Anticipo pactado (${p.anticipo_porcentaje}%)`, c.anticipo)}
+          ${fila(`Anticipo pactado (${fmtPctLimpio(p.anticipo_porcentaje)})`, c.anticipo)}
           ${fila("Anticipo recibido", PCT.num(p.anticipo_recibido))}
+          ${PCT.num(p.retencion_garantia_porcentaje) > 0 ? fila(`Retención de garantía (${fmtPctLimpio(p.retencion_garantia_porcentaje)})`, c.total * (PCT.num(p.retencion_garantia_porcentaje) / 100)) : ""}
         </dl>`;
     };
     pintarContrato();

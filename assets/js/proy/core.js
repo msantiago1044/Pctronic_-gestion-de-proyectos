@@ -347,11 +347,13 @@ _globalRoot.PCT = _globalRoot.PCT || {};
   };
 
   // Acta de cobro de un conjunto de cantidades (hoja CORTES CLIENTE):
-  // CD del corte → A, I, U, IVA → total acta → amortización de anticipo → neto.
+  // CD del corte → A, I, U, IVA sobre U → total acta → amortización de anticipo → retención garantía → neto.
   PCT.acta = (cdCorte, p = PCT.estado.proyecto) => {
     const c = PCT.contrato(p, cdCorte);
-    const amortizacion = -c.total * (PCT.num(p.anticipo_porcentaje) / 100);
-    return { ...c, amortizacion, neto: c.total + amortizacion };
+    const amortizacion = -c.total * (PCT.num(p?.anticipo_porcentaje) / 100);
+    const retencionPct = PCT.num(p?.retencion_garantia_porcentaje);
+    const retencion = retencionPct > 0 ? -Math.round(c.total * (retencionPct / 100)) : 0;
+    return { ...c, amortizacion, retencion, retencionPct, neto: c.total + amortizacion + retencion };
   };
 
   // --------------------------------------------------------------------
@@ -393,7 +395,7 @@ _globalRoot.PCT = _globalRoot.PCT || {};
       const e = PCT.num(PCT.ejecItem(i.id).cant_ejecutada);
       if (i.es_adicional) {
         ejecAdic += e * PCT.num(i.pu_venta);
-      } else {
+      } else if (i.medible_avance !== false) {
         cd += PCT.num(i.cantidad) * PCT.num(i.pu_venta);
         ejecBase += Math.min(e, PCT.num(i.cantidad)) * PCT.num(i.pu_venta);
       }
@@ -414,7 +416,7 @@ _globalRoot.PCT = _globalRoot.PCT || {};
         dentro = i.id === capituloId;
         continue;
       }
-      if (!dentro || i.tipo !== "item" || i.es_adicional) continue;
+      if (!dentro || i.tipo !== "item" || i.es_adicional || i.medible_avance === false) continue;
       total += PCT.num(i.cantidad) * PCT.num(i.pu_venta);
       ejec += Math.min(PCT.num(PCT.ejecItem(i.id).cant_ejecutada), PCT.num(i.cantidad)) * PCT.num(i.pu_venta);
     }
@@ -432,7 +434,7 @@ _globalRoot.PCT = _globalRoot.PCT || {};
     let cd = 0;
     let ejecBase = 0;
     listaItems.forEach((i) => {
-      if (!i || i.tipo !== "item" || i.es_adicional) return;
+      if (!i || i.tipo !== "item" || i.es_adicional || i.medible_avance === false) return;
       const cant = PCT.num(i.cantidad);
       const cantEjec = PCT.num(obtenerEjec(i.id)?.cant_ejecutada);
       cd += cant * PCT.num(i.pu_venta);
@@ -467,6 +469,7 @@ _globalRoot.PCT = _globalRoot.PCT || {};
       typeof proyectoOrOpts === "object" &&
       ("proyecto" in proyectoOrOpts || "finanzas" in proyectoOrOpts || "tareas" in proyectoOrOpts || "actividades" in proyectoOrOpts);
     const proy = (esOpts ? proyectoOrOpts.proyecto : proyectoOrOpts) || {};
+    if (proy.estado === "finalizado" || proy.estado === "cancelado") return [];
     const listaItems = Array.isArray(esOpts ? proyectoOrOpts.items : itemsArg)
       ? esOpts
         ? proyectoOrOpts.items

@@ -24,18 +24,22 @@
   PCT.filasActa = (cd, p = PCT.estado.proyecto) => {
     const a = PCT.acta(cd, p);
     const aiu = p.tipo_contrato === "aiu";
+    const fmtPctL = (v) => Math.round(PCT.num(v) * 100) / 100;
     return [
       ["Costo directo del corte", a.cd],
       ...(aiu
         ? [
-            [`Administración (${PCT.num(p.administracion_porcentaje)}%)`, a.admin],
-            [`Imprevistos (${PCT.num(p.imprevistos_porcentaje)}%)`, a.imprev],
-            [`Utilidad (${PCT.num(p.utilidad_porcentaje)}%)`, a.util],
-            [`IVA sobre utilidad (${PCT.num(p.iva_porcentaje)}%)`, a.iva],
+            [`Administración (${fmtPctL(p.administracion_porcentaje)}%)`, a.admin],
+            [`Imprevistos (${fmtPctL(p.imprevistos_porcentaje)}%)`, a.imprev],
+            [`Utilidad (${fmtPctL(p.utilidad_porcentaje)}%)`, a.util],
+            [`IVA sobre utilidad (${fmtPctL(p.iva_porcentaje)}%)`, a.iva],
           ]
-        : [[`IVA (${PCT.num(p.iva_porcentaje)}%)`, a.iva]]),
+        : [[`IVA (${fmtPctL(p.iva_porcentaje)}%)`, a.iva]]),
       ["TOTAL ACTA", a.total, "fuerte"],
-      [`Amortización anticipo (${PCT.num(p.anticipo_porcentaje)}%)`, a.amortizacion],
+      [`Amortización anticipo (${fmtPctL(p.anticipo_porcentaje)}%)`, a.amortizacion],
+      ...(a.retencionPct > 0 || a.retencion !== 0
+        ? [[`Retención de garantía (${fmtPctL(a.retencionPct)}%)`, a.retencion]]
+        : []),
       ["NETO A FACTURAR", a.neto, "fuerte"],
     ];
   };
@@ -656,6 +660,7 @@
       const acumuladoCortadoBruto = actas.reduce((s, x) => s + x.a.total, 0);
       const acumuladoCortadoNeto = actas.reduce((s, x) => s + x.a.neto, 0);
       const totalAmortizado = actas.reduce((s, x) => s + Math.abs(PCT.num(x.a.amortizacion)), 0);
+      const totalRetenido = actas.reduce((s, x) => s + Math.abs(PCT.num(x.a.retencion)), 0);
       const anticipoPendiente = Math.max(0, baseAnticipo - totalAmortizado);
       const actasFacturadas = actas.filter((x) => x.c.estado !== "pendiente");
       const facturadoBruto = actasFacturadas.reduce((s, x) => s + x.a.total, 0);
@@ -683,11 +688,9 @@
           saldoContrato > 0 ? "text-gray-900" : "text-green-600"
         ) +
         PCT.tarjetaKpi(
-          "Amortización de anticipo",
+          "Amortización y Retención",
           formatoMoneda(totalAmortizado),
-          baseAnticipo > 0
-            ? `Pendiente por amortizar ${formatoMoneda(anticipoPendiente)} de ${formatoMoneda(baseAnticipo)}`
-            : `${PCT.num(proy.anticipo_porcentaje)}% sobre actas`
+          `${baseAnticipo > 0 ? `Pend. amortizar ${formatoMoneda(anticipoPendiente)}` : `${Math.round(PCT.num(proy.anticipo_porcentaje) * 100) / 100}% sobre actas`}${totalRetenido > 0 || PCT.num(proy.retencion_garantia_porcentaje) > 0 ? ` · Retención garantía ${formatoMoneda(totalRetenido)}` : ""}`
         ) +
         PCT.tarjetaKpi("Ejecutado sin cortar", formatoMoneda(sinCortar), "Costo directo, antes de AIU", sinCortar > 0 ? "text-amber-700" : "text-gray-900");
 

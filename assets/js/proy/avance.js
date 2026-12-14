@@ -74,6 +74,9 @@
     // ------------------------------------------------------------------
     const pintarResumen = () => {
       const av = PCT.avanceFisico();
+      const c = PCT.contrato();
+      const mg = PCT.margenActual();
+      const pctFact = c.ingreso > 0 ? Math.min(1, mg.facturado / c.ingreso) : 0;
       let sinCortarCliente = 0;
       let porCortarMO = 0;
       let sinPrecioContratista = 0;
@@ -95,9 +98,9 @@
       root.querySelector("#av-kpis").innerHTML =
         t(
           "Avance físico real",
-          PCT.fmtPct(av.pct),
+          `${PCT.fmtPct(av.pct)} <span class="text-xs font-semibold text-emerald-700">· ${PCT.fmtPct(pctFact)} fact.</span>`,
           `<div class="barra-progreso mt-2"><span style="width:${Math.round(av.pct * 100)}%"></span></div>
-           <p class="mt-1 text-[11px] text-gray-400">Valor ejecutado / costo directo del contrato</p>`
+           <p class="mt-1 text-[11px] text-gray-400">Ejecutado vs contrato · Facturado ${formatoMoneda(mg.facturado)}</p>`
         ) +
         t("Valor ejecutado", formatoMoneda(av.ejecBase), `<p class="mt-1 text-[11px] text-gray-400">de ${formatoMoneda(av.cd)} (costo directo)</p>`) +
         t("Adicionales ejecutados", formatoMoneda(av.ejecAdic), `<p class="mt-1 text-[11px] text-gray-400">Fuera del contrato base</p>`) +
@@ -126,11 +129,26 @@
       return avItems.filter((a) => a.registro_id === reg.id && a.presupuesto_item_id === itemId).reduce((s, a) => s + PCT.num(a.cantidad), 0);
     };
 
+    const itemsDeCapitulo = (capId) => {
+      const lista = PCT.estado.items;
+      const idx = lista.findIndex((x) => x.id === capId);
+      if (idx < 0) return [];
+      const res = [];
+      for (let k = idx + 1; k < lista.length; k++) {
+        if (lista[k].tipo === "capitulo") break;
+        if (lista[k].tipo === "item") res.push(lista[k]);
+      }
+      return res;
+    };
+
     const filaTabla = (i) => {
       if (i.tipo !== "item") {
         const esCap = i.tipo === "capitulo";
         const pct = esCap ? PCT.avanceDeCapitulo(i.id) : null;
+        const capItems = esCap ? itemsDeCapitulo(i.id) : [];
+        const todosMedibles = capItems.length > 0 && capItems.every((x) => x.medible_avance !== false);
         return `<tr class="grupo ${esCap ? "bg-blue-100/70 font-bold" : "bg-blue-50/70 font-semibold"}">
+          <td class="px-2 py-1.5 text-center">${esCap && capItems.length ? `<input type="checkbox" data-medir-cap="${i.id}" ${todosMedibles ? "checked" : ""} title="Incluir/excluir capítulo en el avance físico" class="rounded border-gray-300 text-primary focus:ring-primary" />` : ""}</td>
           <td class="px-2 py-1.5 text-xs">${escapeHtml(i.codigo || "")}</td>
           <td colspan="5" class="px-2 py-1.5 text-xs text-gray-800">${escapeHtml(i.descripcion)}</td>
           <td class="px-2 py-1.5 text-right text-xs tabular-nums text-gray-600">${pct === null ? "" : PCT.fmtPct(pct, 0)}</td>
@@ -141,11 +159,13 @@
       const dia = delDia(i.id);
       const pct = contratada ? acum / contratada : null;
       const exceso = pct !== null && pct > 1;
+      const medible = i.medible_avance !== false;
       const texto = `${i.codigo || ""} ${i.descripcion}`.toLowerCase();
       const celda = "w-full rounded border border-gray-200 bg-white px-1.5 py-1 text-right text-xs tabular-nums focus:border-primary focus:ring-1 focus:ring-primary";
-      return `<tr data-id="${i.id}" data-texto="${escapeHtml(texto)}" class="fila-item border-t border-gray-100 ${i.es_adicional ? "bg-amber-50/60" : ""}">
+      return `<tr data-id="${i.id}" data-texto="${escapeHtml(texto)}" class="fila-item border-t border-gray-100 ${i.es_adicional ? "bg-amber-50/60" : ""} ${medible ? "" : "bg-gray-50/70 opacity-65"}">
+        <td class="px-2 py-1 text-center"><input type="checkbox" data-medir-item="${i.id}" ${medible ? "checked" : ""} title="Incluir en cálculo de avance físico real" class="rounded border-gray-300 text-primary focus:ring-primary" /></td>
         <td class="px-2 py-1 text-xs text-gray-500">${escapeHtml(i.codigo || "")}</td>
-        <td class="min-w-[320px] px-2 py-1 text-xs text-gray-800"><span class="line-clamp-2" title="${escapeHtml(i.descripcion)}">${escapeHtml(i.descripcion)}</span>${i.es_adicional ? ` <span class="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">ADICIONAL</span>` : ""}</td>
+        <td class="min-w-[320px] px-2 py-1 text-xs text-gray-800"><span class="line-clamp-2" title="${escapeHtml(i.descripcion)}">${escapeHtml(i.descripcion)}</span>${i.es_adicional ? ` <span class="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">ADICIONAL</span>` : ""}${!medible ? ` <span class="rounded bg-gray-200 px-1 text-[10px] font-semibold text-gray-600">NO MEDIBLE</span>` : ""}</td>
         <td class="px-2 py-1 text-xs text-gray-500">${escapeHtml(i.unidad || "")}</td>
         <td class="px-2 py-1 text-right text-xs tabular-nums text-gray-600">${PCT.fmtCant(contratada)}</td>
         <td class="w-24 px-1 py-1"><input data-campo="dia" type="number" step="0.01" value="${dia ? redondear(dia) : ""}" placeholder="0" class="${celda}" /></td>
@@ -166,7 +186,12 @@
       const items = PCT.estado.items;
       tbody.innerHTML = items.length
         ? items.map(filaTabla).join("")
-        : `<tr><td colspan="7" class="py-8 text-center text-sm text-gray-400">Primero llena la pestaña Cotización.</td></tr>`;
+        : `<tr><td colspan="8" class="py-8 text-center text-sm text-gray-400">Primero llena la pestaña Cotización.</td></tr>`;
+      tbody.querySelectorAll("[data-medir-cap]").forEach((chk) => {
+        const capItems = itemsDeCapitulo(chk.dataset.medirCap);
+        const marcados = capItems.filter((x) => x.medible_avance !== false).length;
+        chk.indeterminate = marcados > 0 && marcados < capItems.length;
+      });
       aplicarFiltro();
     };
 
@@ -220,7 +245,7 @@
           <div class="max-h-[640px] overflow-auto rounded-lg border border-gray-100">
             <table id="av-tabla" class="min-w-full text-sm">
               <thead class="sticky top-0 z-10 bg-gray-50 text-left text-[11px] font-semibold uppercase text-gray-500">
-                <tr><th class="px-2 py-2">#</th><th class="px-2 py-2">Descripción</th><th class="px-2 py-2">Und</th><th class="px-2 py-2 text-right">Contratado</th><th class="px-2 py-2 text-right">Este día</th><th class="px-2 py-2 text-right">Acumulado</th><th class="px-2 py-2">% avance</th></tr>
+                <tr><th class="w-12 px-2 py-2 text-center" title="Incluir en cálculo de avance físico real">Medir</th><th class="px-2 py-2">#</th><th class="px-2 py-2">Descripción</th><th class="px-2 py-2">Und</th><th class="px-2 py-2 text-right">Contratado</th><th class="px-2 py-2 text-right">Este día</th><th class="px-2 py-2 text-right">Acumulado</th><th class="px-2 py-2">% avance</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -261,16 +286,6 @@
         res = await window.sb.from("avance_items").insert({ registro_id: reg.id, proyecto_id: pid, presupuesto_item_id: item.id, cantidad: nueva, ejecutor: ejecutorElegido });
       }
       if (res?.error) throw res.error;
-      if (nueva > 0 && PCT.estado.proyecto?.estado === "sin_iniciar") {
-        const { error: errEstado } = await window.sb
-          .from("proyectos")
-          .update({ estado: "en_curso" })
-          .eq("id", pid);
-        if (!errEstado) {
-          PCT.estado.proyecto.estado = "en_curso";
-          PCT.emit("proyecto");
-        }
-      }
       await refrescarTodo();
     };
 
@@ -307,10 +322,57 @@
         aplicarFiltro();
       });
 
-      // mover el avance de un ítem (serializado en cola para evitar carreras al tabular rápido)
+      // mover el avance de un ítem o marcar si es medible en el avance físico (serializado en cola para evitar carreras)
       let colaMutaciones = Promise.resolve();
       q("#av-tabla").addEventListener("change", (e) => {
         const inp = e.target;
+        if (inp.dataset.medirCap) {
+          const capId = inp.dataset.medirCap;
+          const marcado = inp.checked;
+          colaMutaciones = colaMutaciones
+            .catch(() => {})
+            .then(async () => {
+              const capItems = itemsDeCapitulo(capId);
+              const ids = capItems.map((x) => x.id);
+              if (!ids.length) return;
+              const { error } = await window.sb.from("presupuesto_items").update({ medible_avance: marcado }).in("id", ids);
+              if (error) {
+                const msg = String(error.message || "");
+                if (error.code === "42703" || error.code === "PGRST204" || /medible_avance/i.test(msg)) {
+                  mostrarAviso("Ejecuta la migración SQL (migracion_2026-12_reunion13_proyectos_compras.sql) en Supabase para guardar «Medible en avance».", "error");
+                  return pintarTablaAvance();
+                }
+                return manejarError(error, "No se pudo actualizar el capítulo");
+              }
+              capItems.forEach((x) => {
+                x.medible_avance = marcado;
+              });
+              await refrescarTodo();
+            });
+          return;
+        }
+        if (inp.dataset.medirItem) {
+          const id = inp.dataset.medirItem;
+          const marcado = inp.checked;
+          colaMutaciones = colaMutaciones
+            .catch(() => {})
+            .then(async () => {
+              const item = itemPorId(id);
+              if (!item) return;
+              const { error } = await window.sb.from("presupuesto_items").update({ medible_avance: marcado }).eq("id", id);
+              if (error) {
+                const msg = String(error.message || "");
+                if (error.code === "42703" || error.code === "PGRST204" || /medible_avance/i.test(msg)) {
+                  mostrarAviso("Ejecuta la migración SQL (migracion_2026-12_reunion13_proyectos_compras.sql) en Supabase para guardar «Medible en avance».", "error");
+                  return pintarTablaAvance();
+                }
+                return manejarError(error, "No se pudo actualizar el ítem");
+              }
+              item.medible_avance = marcado;
+              await refrescarTodo();
+            });
+          return;
+        }
         const tr = inp.closest("tr[data-id]");
         if (!tr || !inp.dataset.campo) return;
         const itemId = tr.dataset.id;
@@ -327,6 +389,32 @@
             if (!item) return;
             const acum = PCT.num(PCT.ejecItem(item.id).cant_ejecutada);
             const dia = delDia(item.id);
+            if ((campo === "acum" || campo === "pct") && valor === 0 && acum > 0) {
+              const ok = await PCT.confirmar(
+                "Reiniciar avance del ítem",
+                `¿Reiniciar a 0% el avance acumulado de «${item.descripcion}» (${redondear(acum)} ${item.unidad || ""}) eliminando los registros anteriores de este ítem?`,
+                "Reiniciar a 0",
+                true
+              );
+              if (!ok) {
+                pintarTablaAvance();
+                return;
+              }
+              const { error } = await window.sb
+                .from("avance_items")
+                .delete()
+                .eq("proyecto_id", pid)
+                .eq("presupuesto_item_id", item.id);
+              if (error) {
+                manejarError(error, "No se pudo reiniciar el avance del ítem");
+                pintarTablaAvance();
+                return;
+              }
+              await refrescarTodo();
+              mostrarAviso("Avance del ítem reiniciado a 0%.", "exito");
+              if (sig?.campo) root.querySelector(`#av-tabla tr[data-id="${sig.id}"] [data-campo="${sig.campo}"]`)?.focus();
+              return;
+            }
             let nuevoDia;
             if (campo === "dia") nuevoDia = valor;
             else if (campo === "acum") nuevoDia = dia + (valor - acum);
@@ -486,13 +574,18 @@
         ? hist
             .map(
               (r) => `<tr data-fecha="${escapeHtml(r.fecha)}" class="cursor-pointer border-t border-gray-100 hover:bg-gray-50 ${r.fecha === fecha ? "bg-blue-50" : ""}">
-                <td class="py-1.5 pr-2 text-xs font-medium text-gray-800">${formatoFecha(r.fecha)}</td>
+                <td class="py-1.5 pr-2 text-xs font-medium text-gray-800 whitespace-nowrap">${formatoFecha(r.fecha)}</td>
                 <td class="py-1.5 pr-2 text-xs text-gray-500"><span class="line-clamp-1" title="${escapeHtml([r.observaciones, r.novedades].filter(Boolean).join(" · "))}">${escapeHtml([r.observaciones, r.novedades].filter(Boolean).join(" · ") || "—")}</span></td>
-                <td class="py-1.5 text-right text-xs tabular-nums text-gray-700">${formatoMoneda(valorPorRegistro.get(r.id) || 0)}</td>
+                <td class="py-1.5 text-right text-xs tabular-nums text-gray-700 whitespace-nowrap">${formatoMoneda(valorPorRegistro.get(r.id) || 0)}</td>
+                <td class="py-1.5 pl-1.5 text-right whitespace-nowrap">
+                  <button type="button" data-borrar-dia="${escapeHtml(r.id)}" data-fecha-dia="${escapeHtml(r.fecha)}" title="Eliminar día y sus registros" class="rounded p-0.5 text-gray-400 hover:bg-red-50 hover:text-red-600">
+                    <span class="material-symbols-outlined text-[15px]">delete</span>
+                  </button>
+                </td>
               </tr>`
             )
             .join("")
-        : `<tr><td colspan="3" class="py-4 text-center text-sm text-gray-400">Sin días registrados.</td></tr>`;
+        : `<tr><td colspan="4" class="py-4 text-center text-sm text-gray-400">Sin días registrados.</td></tr>`;
 
       // tarjeta lateral: en pantalla grande ocupa justo la altura de la fila
       const lateral = (titulo, cuerpo, sub = "") => `
@@ -512,7 +605,31 @@
         `<table class="w-full"><tbody id="av-historial">${filasHist}</tbody></table>`,
         `<span class="text-xs text-gray-400">${registros.length} días</span>`
       );
-      root.querySelector("#av-historial").addEventListener("click", (e) => {
+      root.querySelector("#av-historial").addEventListener("click", async (e) => {
+        const btnDel = e.target.closest("[data-borrar-dia]");
+        if (btnDel) {
+          e.stopPropagation();
+          const regId = btnDel.dataset.borrarDia;
+          const fechaDia = btnDel.dataset.fechaDia || "";
+          const ok = await PCT.confirmar(
+            "Eliminar registro del día",
+            `¿Eliminar la bitácora y el avance registrado el ${formatoFecha(fechaDia)}? Esta acción actualizará el acumulado de los ítems.`,
+            "Eliminar día",
+            true
+          );
+          if (!ok) return;
+          try {
+            const { error: errIt } = await window.sb.from("avance_items").delete().eq("registro_id", regId);
+            if (errIt) throw errIt;
+            const { error: errReg } = await window.sb.from("avance_registros").delete().eq("id", regId);
+            if (errReg) throw errReg;
+            await refrescarTodo();
+            mostrarAviso("Día eliminado del historial.", "exito");
+          } catch (err) {
+            manejarError(err, "No se pudo eliminar el día");
+          }
+          return;
+        }
         const tr = e.target.closest("tr[data-fecha]");
         if (!tr) return;
         fecha = tr.dataset.fecha;

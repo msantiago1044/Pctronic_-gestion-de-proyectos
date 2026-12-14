@@ -26,6 +26,7 @@
   let empresas = [];
   let proyectos = [];
   let clientes = [];
+  let aprobadoresComite = [];
   let itemsPrevios = []; // compras_solicitud_items históricos para detectar compras previas
 
   let solicitudActual = null;
@@ -145,14 +146,28 @@
 
   async function insertarGastosOrdenSeguro(rowsBase, ordenId) {
     if (!Array.isArray(rowsBase) || !rowsBase.length) return { data: [], error: null };
-    const rowsConOc = ordenId ? rowsBase.map((r) => ({ ...r, orden_compra_id: ordenId })) : rowsBase;
-    const res = await window.sb.from("gastos").insert(rowsConOc);
-    if (!res.error) return res;
-    if (ordenId && esErrorColumnaFaltante(res.error)) {
-      console.warn("La columna orden_compra_id aún no existe en gastos; insertando gastos sin vínculo de columna.", res.error);
-      return window.sb.from("gastos").insert(rowsBase);
+    const intentar = async (rows) => {
+      const rowsConOc = ordenId ? rows.map((r) => ({ ...r, orden_compra_id: ordenId })) : rows;
+      const res = await window.sb.from("gastos").insert(rowsConOc);
+      if (!res.error) return res;
+      if (ordenId && esErrorColumnaFaltante(res.error)) {
+        console.warn("La columna orden_compra_id aún no existe en gastos; insertando gastos sin vínculo de columna.", res.error);
+        return window.sb.from("gastos").insert(rows);
+      }
+      return res;
+    };
+    const res1 = await intentar(rowsBase);
+    if (!res1.error) return res1;
+    const msg = String(res1.error.message || "");
+    if (res1.error.code === "23514" || /gastos_tipo_check|check constraint/i.test(msg)) {
+      console.warn("El tipo 'Sin clasificar' aún no está habilitado en gastos_tipo_check; usando 'Material' como respaldo.");
+      const rowsFallback = rowsBase.map((r) => ({
+        ...r,
+        tipo: r.tipo === "Sin clasificar" ? "Material" : r.tipo,
+      }));
+      return intentar(rowsFallback);
     }
-    return res;
+    return res1;
   }
 
   async function eliminarGastosDeOrdenSeguro(orden, proyectoId = null) {
@@ -190,14 +205,27 @@
     return fallbackFn();
   }
 
-  async function registrarNotificacion({ tipo, titulo, mensaje, url, rol_destino, proyecto_id }) {
+  async function registrarNotificacion({ tipo, titulo, mensaje, url, rol_destino, usuario_destino, proyecto_id }) {
     try {
+      if (typeof window.PCT_NOTIFICAR === "function") {
+        await window.PCT_NOTIFICAR({
+          tipo: tipo || "compra_comite",
+          titulo,
+          mensaje: mensaje || "",
+          url: url || null,
+          rol_destino: Array.isArray(rol_destino) ? rol_destino : rol_destino || null,
+          usuario_destino: usuario_destino || null,
+          proyecto_id: proyecto_id || null,
+        });
+        return;
+      }
       const { error } = await window.sb.from("notificaciones").insert({
         tipo: tipo || "compra_comite",
         titulo,
         mensaje: mensaje || null,
         url: url || null,
         rol_destino: Array.isArray(rol_destino) && rol_destino.length ? rol_destino : ["super_usuario", "directivo"],
+        usuario_destino: usuario_destino || null,
         proyecto_id: proyecto_id || null,
         creado_por: session?.user?.id || null,
       });
@@ -213,11 +241,16 @@
   // CARGA DE CATÁLOGOS Y DATOS
   // --------------------------------------------------------------------------
   async function cargarCatalogos() {
-    const [pRes, eRes, prRes, cRes] = await Promise.all([
+    const [pRes, eRes, prRes, cRes, profRes] = await Promise.all([
       window.sb.from("proveedores").select("*").order("nombre"),
       window.sb.from("empresas").select("*").order("nombre"),
       window.sb.from("proyectos").select("*").order("nombre"),
       window.sb.from("clientes").select("id, nombre").order("nombre"),
+      window.sb
+        .from("profiles")
+        .select("id, nombre_completo, email, rol")
+        .in("rol", ["directivo", "director_comercial", "director_proyectos", "super_usuario", "admin"])
+        .order("nombre_completo"),
     ]);
     if (pRes.error) return manejarError(pRes.error, "No se pudo cargar los proveedores");
     if (eRes.error) return manejarError(eRes.error, "No se pudo cargar las empresas");
@@ -227,6 +260,7 @@
     empresas = eRes.data || [];
     proyectos = prRes.data || [];
     clientes = cRes.data || [];
+    aprobadoresComite = !profRes.error && Array.isArray(profRes.data) ? profRes.data : [];
   }
 
   async function cargarDatos() {
@@ -396,7 +430,66 @@
   const modalComite = document.getElementById("modal-comite");
   const modalHist = document.getElementById("modal-historial-item");
   const modalEliminar = document.getElementById("modal-eliminar-compra");
+  const modalVisorPdf = document.getElementById("modal-visor-pdf");
   let pendienteEliminar = null; // { tipo: 'solicitud' | 'orden', id: string }
+  let visorPdfObjectUrl = null;
+  let visorPdfBlob = null;
+  let visorPdfNombre = "documento.pdf";
+
+  function cerrarVisorPdf() {
+    if (!modalVisorPdf) return;
+    cerrarModal(modalVisorPdf);
+    const frame = document.getElementById("visor-pdf-frame");
+    if (frame) frame.src = "about:blank";
+    if (visorPdfObjectUrl) {
+      URL.revokeObjectURL(visorPdfObjectUrl);
+      visorPdfObjectUrl = null;
+    }
+    visorPdfBlob = null;
+  }
+
+  function abrirVisorPdfBlob(blob, nombreArchivo, titulo) {
+    if (!modalVisorPdf || !blob) return;
+    if (visorPdfObjectUrl) URL.revokeObjectURL(visorPdfObjectUrl);
+    visorPdfBlob = blob;
+    visorPdfNombre = nombreArchivo || "documento.pdf";
+    visorPdfObjectUrl = URL.createObjectURL(blob);
+    const frame = document.getElementById("visor-pdf-frame");
+    const ttl = document.getElementById("visor-pdf-titulo");
+    const link = document.getElementById("visor-pdf-nueva-pestana");
+    if (frame) frame.src = visorPdfObjectUrl;
+    if (ttl) ttl.textContent = titulo || visorPdfNombre;
+    if (link) link.href = visorPdfObjectUrl;
+    abrirModal(modalVisorPdf);
+  }
+
+  document.getElementById("visor-pdf-cerrar")?.addEventListener("click", cerrarVisorPdf);
+  document.getElementById("visor-pdf-descargar")?.addEventListener("click", () => {
+    if (!visorPdfBlob) return;
+    const url = URL.createObjectURL(visorPdfBlob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = visorPdfNombre;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  });
+
+  function claveProveedorUnificada(provId) {
+    if (!provId) return null;
+    const p = proveedores.find((x) => x.id === provId);
+    if (!p) return `id:${provId}`;
+    const nitNorm = String(p.nit || p.identificacion || "")
+      .replace(/[^a-z0-9]/gi, "")
+      .toLowerCase();
+    if (nitNorm) return `nit:${nitNorm}`;
+    const nomNorm = String(p.nombre || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
+    return nomNorm ? `nom:${nomNorm}` : `id:${provId}`;
+  }
 
   function poblarSelectsNueva() {
     document.getElementById("ns-empresa").innerHTML = empresas.map((e) => `<option value="${e.id}">${escapeHtml(e.nombre)}</option>`).join("");
@@ -788,6 +881,9 @@
     let totP1 = 0;
     let totP2 = 0;
     let totP3 = 0;
+    let presupP1 = 0;
+    let presupP2 = 0;
+    let presupP3 = 0;
     let cntP1 = 0;
     let cntP2 = 0;
     let cntP3 = 0;
@@ -806,26 +902,32 @@
       if (calc.sobrecosto) haySobrecosto = true;
 
       if (calc.slots[1]) {
+        const descFactor1 = calc.ganadorSlot === 1 ? 1 - calc.descuentoPct / 100 : 1;
         cntP1 += 1;
-        totP1 += calc.slots[1].precioCop * cant;
+        totP1 += calc.slots[1].precioCop * cant * descFactor1;
+        presupP1 += calc.presupTotal;
         if (monedas[1] === "USD" && trm <= 0) hayUsdSinTrm = true;
       }
       if (calc.slots[2]) {
+        const descFactor2 = calc.ganadorSlot === 2 ? 1 - calc.descuentoPct / 100 : 1;
         cntP2 += 1;
-        totP2 += calc.slots[2].precioCop * cant;
+        totP2 += calc.slots[2].precioCop * cant * descFactor2;
+        presupP2 += calc.presupTotal;
         if (monedas[2] === "USD" && trm <= 0) hayUsdSinTrm = true;
       }
       if (calc.slots[3]) {
+        const descFactor3 = calc.ganadorSlot === 3 ? 1 - calc.descuentoPct / 100 : 1;
         cntP3 += 1;
-        totP3 += calc.slots[3].precioCop * cant;
+        totP3 += calc.slots[3].precioCop * cant * descFactor3;
+        presupP3 += calc.presupTotal;
         if (monedas[3] === "USD" && trm <= 0) hayUsdSinTrm = true;
       }
     });
 
     const resumenProvs = [
-      { slot: 1, id: prov1Id, nombre: prov1Id ? nombreProv(prov1Id) : "Proveedor 1", moneda: monedas[1], total: totP1, cotizados: cntP1 },
-      { slot: 2, id: prov2Id, nombre: prov2Id ? nombreProv(prov2Id) : "Proveedor 2", moneda: monedas[2], total: totP2, cotizados: cntP2 },
-      { slot: 3, id: prov3Id, nombre: prov3Id ? nombreProv(prov3Id) : "Proveedor 3", moneda: monedas[3], total: totP3, cotizados: cntP3 },
+      { slot: 1, id: prov1Id, nombre: prov1Id ? nombreProv(prov1Id) : "Proveedor 1", moneda: monedas[1], total: totP1, presupCotizado: presupP1, cotizados: cntP1 },
+      { slot: 2, id: prov2Id, nombre: prov2Id ? nombreProv(prov2Id) : "Proveedor 2", moneda: monedas[2], total: totP2, presupCotizado: presupP2, cotizados: cntP2 },
+      { slot: 3, id: prov3Id, nombre: prov3Id ? nombreProv(prov3Id) : "Proveedor 3", moneda: monedas[3], total: totP3, presupCotizado: presupP3, cotizados: cntP3 },
     ];
 
     // Solo corona "Más económico" entre proveedores que cotizaron TODOS los ítems
@@ -874,6 +976,14 @@
             : esParcial
             ? `<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Cotización parcial</span>`
             : "";
+          const ahorroProv = p.presupCotizado > 0 && p.total > 0 ? p.presupCotizado - p.total : 0;
+          const pctAhorroProv = p.presupCotizado > 0 && p.total > 0 ? (ahorroProv / p.presupCotizado) * 100 : null;
+          const ahorroProvBadge =
+            pctAhorroProv !== null
+              ? `<p class="mt-1 text-[11px] font-semibold tabular-nums ${ahorroProv >= 0 ? "text-emerald-700" : "text-red-600"}">
+                  ${ahorroProv >= 0 ? "Ahorro" : "Sobrecosto"}: ${formatoCOP(ahorroProv)} (${pctAhorroProv.toFixed(1)}%)
+                </p>`
+              : "";
           return `
             <div class="rounded-xl border ${esMejor ? "border-emerald-400 bg-emerald-50/40" : "border-gray-200 bg-white"} p-3">
               <div class="flex items-center justify-between gap-2">
@@ -884,6 +994,7 @@
                 <p class="text-base font-bold tabular-nums ${p.total > 0 ? "text-gray-900" : "text-gray-400"}">${p.total > 0 ? formatoCOP(p.total) : "—"}</p>
                 <span class="text-[11px] text-gray-500">${p.cotizados}/${totalItems} ítems</span>
               </div>
+              ${ahorroProvBadge}
               ${badgeEstado ? `<div class="mt-1.5">${badgeEstado}</div>` : ""}
             </div>`;
         })
@@ -1215,11 +1326,25 @@
   }
 
   async function cargarItemsYHistorialSolicitud(solicitudId) {
-    const { data, error } = await window.sb
+    let { data, error } = await window.sb
       .from("compras_solicitud_items")
-      .select("*")
+      .select("*, presupuesto_items(referencia, tipo_costo)")
       .eq("solicitud_id", solicitudId)
       .order("created_at");
+    if (error && esErrorColumnaFaltante(error)) {
+      ({ data, error } = await window.sb
+        .from("compras_solicitud_items")
+        .select("*, presupuesto_items(referencia)")
+        .eq("solicitud_id", solicitudId)
+        .order("created_at"));
+    }
+    if (error && esErrorColumnaFaltante(error)) {
+      ({ data, error } = await window.sb
+        .from("compras_solicitud_items")
+        .select("*")
+        .eq("solicitud_id", solicitudId)
+        .order("created_at"));
+    }
     if (error) throw error;
 
     const sol = solicitudes.find((s) => s.id === solicitudId);
@@ -1231,7 +1356,8 @@
     const trmSol = Number(sol?.trm || 0);
 
     itemsActuales = (data || []).map((it) => {
-      const copia = { ...it, _ganadorManual: false };
+      const refHidratada = it.referencia || it.presupuesto_items?.referencia || "";
+      const copia = { ...it, referencia: refHidratada || null, _ganadorManual: false };
       const calcAuto = calcularItemComparativo(copia, { trm: trmSol, monedas: monedasSol });
       // Si el ganador guardado difiere del automático más económico, preservar la selección manual
       if (it.proveedor_ganador_id && calcAuto.mejor && it.proveedor_ganador_id !== calcAuto.mejor.id) {
@@ -1399,7 +1525,8 @@
 
   document.getElementById("cmp-cerrar").addEventListener("click", () => cerrarModal(modalCmp));
   document.getElementById("cmp-btn-cancelar")?.addEventListener("click", () => cerrarModal(modalCmp));
-  document.getElementById("cmp-btn-pdf")?.addEventListener("click", () => generarPdfResumenComite());
+  document.getElementById("cmp-btn-ver-pdf")?.addEventListener("click", () => generarPdfResumenComite({ modo: "ver" }));
+  document.getElementById("cmp-btn-pdf")?.addEventListener("click", () => generarPdfResumenComite({ modo: "descargar" }));
   document.getElementById("cmp-motivo-seleccion")?.addEventListener("input", () => {
     actualizarResumenComparativo();
   });
@@ -1561,7 +1688,11 @@
       });
 
       if (updates.length > 0) {
-        const { error } = await window.sb.from("compras_solicitud_items").upsert(updates, { onConflict: "id" });
+        let { error } = await window.sb.from("compras_solicitud_items").upsert(updates, { onConflict: "id" });
+        if (error && esErrorColumnaFaltante(error)) {
+          const updatesSinRef = updates.map(({ referencia, ...rest }) => rest);
+          ({ error } = await window.sb.from("compras_solicitud_items").upsert(updatesSinRef, { onConflict: "id" }));
+        }
         if (error) throw error;
       }
 
@@ -1633,9 +1764,9 @@
     let totPresup = 0;
     let totCompra = 0;
     const accProvs = {
-      1: { totalCop: 0, totalOrig: 0, cotizados: 0 },
-      2: { totalCop: 0, totalOrig: 0, cotizados: 0 },
-      3: { totalCop: 0, totalOrig: 0, cotizados: 0 },
+      1: { totalCop: 0, totalOrig: 0, presupCotizado: 0, cotizados: 0 },
+      2: { totalCop: 0, totalOrig: 0, presupCotizado: 0, cotizados: 0 },
+      3: { totalCop: 0, totalOrig: 0, presupCotizado: 0, cotizados: 0 },
     };
 
     const filas = itemsActuales.map((it) => {
@@ -1653,9 +1784,11 @@
       [1, 2, 3].forEach((slot) => {
         const s = calc.slots[slot];
         if (s) {
+          const factorDesc = calc.ganadorSlot === slot ? 1 - calc.descuentoPct / 100 : 1;
           accProvs[slot].cotizados += 1;
-          accProvs[slot].totalCop += s.precioCop * cantSol;
-          accProvs[slot].totalOrig += s.precioOrig * cantSol;
+          accProvs[slot].totalCop += s.precioCop * cantSol * factorDesc;
+          accProvs[slot].totalOrig += s.precioOrig * cantSol * factorDesc;
+          accProvs[slot].presupCotizado += calc.presupTotal;
         }
       });
       const provNombre = nombreProv(calc.ganadorId) || "Sin proveedor";
@@ -1663,16 +1796,25 @@
     });
 
     const totalItems = itemsActuales.length;
-    const resumenProvs = [1, 2, 3].map((slot) => ({
-      slot,
-      id: provIds[slot],
-      nombre: provIds[slot] ? nombreProv(provIds[slot]) || `Proveedor ${slot}` : `Proveedor ${slot}`,
-      moneda: monedas[slot] || "COP",
-      totalCop: accProvs[slot].totalCop,
-      totalOrig: accProvs[slot].totalOrig,
-      cotizados: accProvs[slot].cotizados,
-      completo: Boolean(provIds[slot] && totalItems > 0 && accProvs[slot].cotizados === totalItems && accProvs[slot].totalCop > 0),
-    }));
+    const resumenProvs = [1, 2, 3].map((slot) => {
+      const pTot = accProvs[slot].totalCop;
+      const pPre = accProvs[slot].presupCotizado;
+      const ahorroP = pPre > 0 && pTot > 0 ? pPre - pTot : 0;
+      const pctAhorroP = pPre > 0 && pTot > 0 ? (ahorroP / pPre) * 100 : null;
+      return {
+        slot,
+        id: provIds[slot],
+        nombre: provIds[slot] ? nombreProv(provIds[slot]) || `Proveedor ${slot}` : `Proveedor ${slot}`,
+        moneda: monedas[slot] || "COP",
+        totalCop: pTot,
+        totalOrig: accProvs[slot].totalOrig,
+        presupCotizado: pPre,
+        ahorroCop: ahorroP,
+        pctAhorro: pctAhorroP,
+        cotizados: accProvs[slot].cotizados,
+        completo: Boolean(provIds[slot] && totalItems > 0 && accProvs[slot].cotizados === totalItems && pTot > 0),
+      };
+    });
     const completos = resumenProvs.filter((p) => p.completo).sort((a, b) => a.totalCop - b.totalCop);
     const masEconomico = completos[0] || null;
 
@@ -1716,9 +1858,10 @@
             if (calc.ganadorCand?.moneda === "USD") tags.push(`<span class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800">USD</span>`);
             return `
             <tr class="border-t border-gray-100">
+              <td class="px-3 py-2 font-mono text-[11px] text-gray-600 whitespace-nowrap">${escapeHtml(it.referencia || it.codigo || "—")}</td>
               <td class="px-3 py-2 font-medium text-gray-900">
                 <div>${escapeHtml(it.descripcion)}</div>
-                ${it.referencia || it.codigo ? `<div class="text-[10px] text-gray-400">${escapeHtml(it.referencia || it.codigo)}</div>` : ""}
+                ${it.codigo && it.referencia ? `<div class="text-[10px] text-gray-400"># ${escapeHtml(it.codigo)}</div>` : ""}
               </td>
               <td class="px-3 py-2 text-right tabular-nums">${cantInicial}</td>
               <td class="px-3 py-2 text-right tabular-nums">
@@ -1741,7 +1884,7 @@
             </tr>`;
           })
           .join("")
-      : `<tr><td colspan="8" class="px-4 py-6 text-center text-gray-400">Esta solicitud aún no tiene ítems.</td></tr>`;
+      : `<tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">Esta solicitud aún no tiene ítems.</td></tr>`;
 
     document.getElementById("comite-kpis").innerHTML = `
       <div class="rounded-lg border border-gray-200 p-3">
@@ -1776,7 +1919,22 @@
         : "rounded-xl border border-amber-200 bg-amber-50/50 p-3.5 space-y-1.5";
     }
 
+    const selAprobEl = document.getElementById("comite-aprobador-select");
     const correoEl = document.getElementById("comite-correo-aprobador");
+    if (selAprobEl) {
+      selAprobEl.innerHTML =
+        `<option value="">Todos los aprobadores autorizados (Comité)</option>` +
+        aprobadoresComite
+          .map(
+            (ap) =>
+              `<option value="${escapeHtml(ap.id)}" data-email="${escapeHtml(ap.email || "")}">${escapeHtml(ap.nombre_completo || ap.email || ap.rol)} (${escapeHtml(ap.rol)})</option>`
+          )
+          .join("");
+      const match = solicitudActual.correo_aprobador
+        ? aprobadoresComite.find((ap) => String(ap.email || "").toLowerCase() === String(solicitudActual.correo_aprobador || "").toLowerCase())
+        : null;
+      selAprobEl.value = match ? match.id : "";
+    }
     if (correoEl) correoEl.value = solicitudActual.correo_aprobador || "";
 
     const comentEl = document.getElementById("comite-comentario");
@@ -1822,7 +1980,7 @@
     }
   }
 
-  async function generarPdfResumenComite() {
+  async function generarPdfResumenComite({ modo = "descargar" } = {}) {
     if (!solicitudActual) return;
     if (typeof asegurarJsPDF === "function") await asegurarJsPDF();
     if (!window.jspdf || !window.jspdf.jsPDF) {
@@ -1903,14 +2061,15 @@
     const p3 = res.resumenProvs[2];
 
     const bodyRows = res.filas.map(({ it, calc, cantSol, totalIt, provNombre }, idx) => {
-      const refLinea = it.referencia || it.codigo ? `\n[${it.referencia || it.codigo}]` : "";
-      const descTxt = `${it.descripcion || "—"}${refLinea}`;
+      const refTxt = it.referencia || it.codigo || "—";
+      const descTxt = it.descripcion || "—";
       const pptoTxt = `${formatoCOP(calc.presupTotal)}\n(U: ${formatoCOP(calc.presupUnit)})`;
       const ganadorTxt = `${provNombre}${calc.descuentoPct > 0 ? `\nDesc: -${calc.descuentoPct}%` : ""}`;
       const netoTxt = `${formatoCOP(totalIt)}\n(U: ${formatoCOP(calc.precioNetoUnit)})`;
       const difTxt = calc.tieneComparacion ? `${formatoCOP(calc.diffTotal)}\n(${calc.pctAhorro.toFixed(1)}%)` : "—";
       return [
         String(idx + 1),
+        refTxt,
         descTxt,
         `${cantSol} ${it.unidad || "Und"}`,
         pptoTxt,
@@ -1930,6 +2089,7 @@
       theme: "grid",
       head: [[
         "#",
+        "Ref.",
         "Descripción",
         "Cant.",
         "Ppto. Base Total",
@@ -1941,32 +2101,33 @@
         "Diferencia / Ahorro",
       ]],
       body: bodyRows,
-      styles: { fontSize: 6.8, cellPadding: 3, overflow: "linebreak", valign: "middle" },
-      headStyles: { fillColor: [19, 91, 236], textColor: 255, fontStyle: "bold", halign: "center", fontSize: 6.8 },
+      styles: { fontSize: 6.5, cellPadding: 2.8, overflow: "linebreak", valign: "middle" },
+      headStyles: { fillColor: [19, 91, 236], textColor: 255, fontStyle: "bold", halign: "center", fontSize: 6.5 },
       columnStyles: {
-        0: { halign: "center", cellWidth: 20 },
-        1: { cellWidth: 162 },
-        2: { halign: "right", cellWidth: 38 },
-        3: { halign: "right", cellWidth: 66 },
-        4: { halign: "right", cellWidth: 78 },
-        5: { halign: "right", cellWidth: 78 },
-        6: { halign: "right", cellWidth: 78 },
-        7: { halign: "left", cellWidth: 84 },
-        8: { halign: "right", cellWidth: 70 },
-        9: { halign: "right", cellWidth: 70 },
+        0: { halign: "center", cellWidth: 18 },
+        1: { cellWidth: 52 },
+        2: { cellWidth: 130 },
+        3: { halign: "right", cellWidth: 36 },
+        4: { halign: "right", cellWidth: 62 },
+        5: { halign: "right", cellWidth: 74 },
+        6: { halign: "right", cellWidth: 74 },
+        7: { halign: "right", cellWidth: 74 },
+        8: { halign: "left", cellWidth: 80 },
+        9: { halign: "right", cellWidth: 66 },
+        10: { halign: "right", cellWidth: 66 },
       },
       didParseCell: (data) => {
         if (data.section !== "body") return;
         const filaInfo = res.filas[data.row.index];
         if (!filaInfo) return;
         const { calc } = filaInfo;
-        const winCol = calc.ganadorSlot ? 3 + calc.ganadorSlot : null;
-        if ((winCol && data.column.index === winCol) || data.column.index === 7) {
+        const winCol = calc.ganadorSlot ? 4 + calc.ganadorSlot : null;
+        if ((winCol && data.column.index === winCol) || data.column.index === 8) {
           data.cell.styles.fillColor = [254, 243, 199];
           data.cell.styles.textColor = [120, 53, 15];
           data.cell.styles.fontStyle = "bold";
         }
-        if (data.column.index === 9 && calc.tieneComparacion) {
+        if (data.column.index === 10 && calc.tieneComparacion) {
           data.cell.styles.fontStyle = "bold";
           if (calc.diffTotal >= 0) {
             data.cell.styles.fillColor = [236, 253, 245];
@@ -2003,7 +2164,11 @@
               ? `${formatoCOP(p.totalCop)} (${formatoUSD(p.totalOrig)})`
               : formatoCOP(p.totalCop)
             : "—";
-        return [`Prov. ${p.slot}: ${p.nombre}`, p.moneda, `${p.cotizados}/${res.totalItems}`, totalTxt, estadoTxt];
+        const ahorroTxt =
+          p.pctAhorro !== null && p.pctAhorro !== undefined
+            ? `${formatoCOP(p.ahorroCop)} (${p.pctAhorro.toFixed(1)}%)`
+            : "—";
+        return [`Prov. ${p.slot}: ${p.nombre}`, p.moneda, `${p.cotizados}/${res.totalItems}`, totalTxt, ahorroTxt, estadoTxt];
       });
 
     if (filasProvResumen.length) {
@@ -2011,18 +2176,19 @@
         startY: nextY,
         margin: { left: m, right: m },
         theme: "grid",
-        head: [["Total Evaluado por Proveedor", "Moneda", "Ítems", "Total Evaluado (COP)", "Condición"]],
+        head: [["Total Evaluado por Proveedor", "Moneda", "Ítems", "Total Evaluado (COP)", "Ahorro vs Ppto.", "Condición"]],
         body: filasProvResumen,
         styles: { fontSize: 7.5, cellPadding: 3.5 },
         headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold" },
         columnStyles: {
-          1: { halign: "center", cellWidth: 48 },
-          2: { halign: "center", cellWidth: 48 },
-          3: { halign: "right", cellWidth: 165, fontStyle: "bold" },
-          4: { cellWidth: 155 },
+          1: { halign: "center", cellWidth: 42 },
+          2: { halign: "center", cellWidth: 42 },
+          3: { halign: "right", cellWidth: 140, fontStyle: "bold" },
+          4: { halign: "right", cellWidth: 115, fontStyle: "bold" },
+          5: { cellWidth: 135 },
         },
         didParseCell: (data) => {
-          if (data.section === "body" && String(data.row.raw?.[4] || "").includes("Más económico")) {
+          if (data.section === "body" && String(data.row.raw?.[5] || "").includes("Más económico")) {
             data.cell.styles.fillColor = [236, 253, 245];
             data.cell.styles.textColor = [6, 95, 70];
           }
@@ -2132,7 +2298,11 @@
     escribirBloqueTexto("Comentario Comité:", comentarioActual);
 
     const nombreArchivo = `Comparativo_Comite_${String(solicitudActual.numero || "solicitud").replace(/[^a-z0-9_-]+/gi, "_")}.pdf`;
-    doc.save(nombreArchivo);
+    if (modo === "ver") {
+      abrirVisorPdfBlob(doc.output("blob"), nombreArchivo, `Comparativo · ${solicitudActual.numero || ""}`);
+    } else {
+      doc.save(nombreArchivo);
+    }
     return nombreArchivo;
   }
 
@@ -2144,13 +2314,30 @@
     renderModalComite();
   });
 
-  document.getElementById("comite-btn-pdf")?.addEventListener("click", () => generarPdfResumenComite());
+  document.getElementById("comite-aprobador-select")?.addEventListener("change", (e) => {
+    const opt = e.target.selectedOptions?.[0];
+    const correoInput = document.getElementById("comite-correo-aprobador");
+    if (correoInput && opt?.dataset?.email !== undefined) {
+      correoInput.value = opt.dataset.email || "";
+    }
+  });
+
+  document.getElementById("comite-btn-ver-pdf")?.addEventListener("click", () => generarPdfResumenComite({ modo: "ver" }));
+  document.getElementById("comite-btn-pdf")?.addEventListener("click", () => generarPdfResumenComite({ modo: "descargar" }));
 
   document.getElementById("comite-btn-enviar-correo")?.addEventListener("click", async () => {
     if (!solicitudActual) return;
+    const selAprobId = document.getElementById("comite-aprobador-select")?.value || "";
     const correo = document.getElementById("comite-correo-aprobador")?.value?.trim() || "";
     const motivoComite = document.getElementById("comite-motivo-seleccion")?.value?.trim() || "";
     const res = calcularResumenComite();
+
+    // Resolver aprobador por select o por correo
+    let usuarioDestinoId = selAprobId || null;
+    if (!usuarioDestinoId && correo) {
+      const match = aprobadoresComite.find((ap) => String(ap.email || "").toLowerCase() === correo.toLowerCase());
+      if (match) usuarioDestinoId = match.id;
+    }
 
     // Guardar correo_aprobador, motivo_seleccion y pasar a "presentada" si aún no lo está
     const estadoNuevo = ["pendiente", "en_comparativo"].includes(solicitudActual.estado) ? "presentada" : solicitudActual.estado;
@@ -2169,42 +2356,26 @@
     if (badgeEst) badgeEst.innerHTML = badgeHtml(ESTADOS_SOL, estadoNuevo);
     await cargarDatos();
 
-    // 1. Descargar PDF Comparativo Completo
-    const pdfNombre = (await generarPdfResumenComite()) || "Comparativo_Comite.pdf";
+    // Enviar notificación interna + correo real Google Workspace al aprobador seleccionado (o a todos los roles aprobadores)
+    const urlRelativa = `compras.html?solicitud=${encodeURIComponent(solicitudActual.id)}&comite=1`;
+    const resumenTexto =
+      `${solicitudActual.proyectos?.nombre || solicitudActual.clientes?.nombre || "Compra"} · ` +
+      `Ppto: ${formatoCOP(res.totPresup)} · SubTotal Neto: ${formatoCOP(res.totCompra)} · ` +
+      `IVA (${res.ivaPct}%): ${formatoCOP(res.ivaMonto)} · Total c/IVA: ${formatoCOP(res.totalConIva)} · ` +
+      `${res.ahorro >= 0 ? "Ahorro" : "Sobrecosto"}: ${formatoCOP(res.ahorro)} (${res.pctAhorro.toFixed(1)}%)` +
+      (solicitudActual.motivo_seleccion ? ` · Motivo: ${solicitudActual.motivo_seleccion}` : "");
 
-    // 2. Registrar notificación interna para directivo / super_usuario
-    const urlRelativa = `compras.html?solicitud=${encodeURIComponent(solicitudActual.id)}`;
     await registrarNotificacion({
       tipo: "compra_comite",
       titulo: `Aprobación de compra: ${solicitudActual.numero || ""} · ${solicitudActual.titulo || ""}`,
-      mensaje: `${solicitudActual.proyectos?.nombre || solicitudActual.clientes?.nombre || "Compra"} · Total neto: ${formatoCOP(res.totCompra)} (${res.ahorro >= 0 ? "Ahorro" : "Sobrecosto"}: ${formatoCOP(res.ahorro)})`,
+      mensaje: resumenTexto,
       url: urlRelativa,
-      rol_destino: ["directivo", "super_usuario"],
+      rol_destino: usuarioDestinoId ? [] : ["directivo", "director_comercial", "director_proyectos", "super_usuario"],
+      usuario_destino: usuarioDestinoId,
       proyecto_id: solicitudActual.proyecto_id || null,
     });
 
-    // 3. Abrir Gmail compose prellenado
-    const linkAprobacion = `${window.location.origin}/compras.html?solicitud=${encodeURIComponent(solicitudActual.id)}`;
-    const asunto = `Solicitud de Aprobación de Compra · ${solicitudActual.numero || ""} · ${solicitudActual.titulo || ""}`;
-    const motivoLinea = solicitudActual.motivo_seleccion ? `• Motivo de elección: ${solicitudActual.motivo_seleccion}\n` : "";
-    const cuerpo =
-      `Hola,\n\n` +
-      `Se presenta para aprobación en Comité la siguiente solicitud de compra:\n\n` +
-      `• Solicitud: ${solicitudActual.numero || "—"} — ${solicitudActual.titulo || ""}\n` +
-      `• Empresa: ${solicitudActual.empresas?.nombre || "—"}\n` +
-      `• Proyecto / Cliente: ${solicitudActual.proyectos?.nombre || solicitudActual.clientes?.nombre || "—"}\n` +
-      `• Presupuesto Base: ${formatoCOP(res.totPresup)}\n` +
-      `• SubTotal Compra (Neto): ${formatoCOP(res.totCompra)}\n` +
-      `• IVA (${res.ivaPct}%): ${formatoCOP(res.ivaMonto)}\n` +
-      `• Total Oferta con IVA: ${formatoCOP(res.totalConIva)}\n` +
-      `• ${res.ahorro >= 0 ? "Ahorro" : "Sobrecosto"}: ${formatoCOP(res.ahorro)} (${res.pctAhorro.toFixed(1)}%)\n` +
-      `${motivoLinea}\n` +
-      `Aprueba o rechaza directamente aquí:\n${linkAprobacion}\n\n` +
-      `Nota: Adjunta el PDF "${pdfNombre}" descargado automáticamente.`;
-
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(correo)}&su=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}`;
-    window.open(gmailUrl, "_blank", "noopener");
-    mostrarAviso("PDF comparativo descargado, notificación creada y borrador abierto en Gmail", "exito");
+    mostrarAviso("Solicitud enviada a Comité por correo Google Workspace y notificación interna.", "exito");
   });
 
   document.getElementById("comite-cerrar").addEventListener("click", () => cerrarModal(modalComite));
@@ -2269,8 +2440,12 @@
       tipo: nuevoEstado === "aprobada" ? "compra_aprobada" : "compra_rechazada",
       titulo: `Compra ${nuevoEstado === "aprobada" ? "aprobada" : "rechazada"}: ${solicitudActual.numero || ""}`,
       mensaje: comentario || solicitudActual.titulo || "",
-      url: `compras.html?solicitud=${encodeURIComponent(solicitudActual.id)}`,
-      rol_destino: ["compras", "super_usuario"],
+      url: `compras.html?solicitud=${encodeURIComponent(solicitudActual.id)}&comite=1`,
+      rol_destino: ["compras", "jefe_compras", "super_usuario"],
+      usuario_destino:
+        solicitudActual.solicitado_por && solicitudActual.solicitado_por !== session.user.id
+          ? solicitudActual.solicitado_por
+          : null,
       proyecto_id: solicitudActual.proyecto_id || null,
     });
 
@@ -2294,7 +2469,7 @@
   // --------------------------------------------------------------------------
   // GENERAR ORDEN / PRE-ORDEN + PDF + REGISTRO EN GASTOS
   // --------------------------------------------------------------------------
-  async function generarPdfOrdenCompra(orden, empresa, proveedor, itemsOrden) {
+  async function generarPdfOrdenCompra(orden, empresa, proveedor, itemsOrden, { modo = "descargar" } = {}) {
     if (typeof asegurarJsPDF === "function") await asegurarJsPDF();
     if (!window.jspdf || !window.jspdf.jsPDF) {
       return mostrarAviso("No se pudo cargar jsPDF para generar el PDF", "error");
@@ -2497,7 +2672,12 @@
     doc.text("Total a Pagar", tx + 8, ty + 8);
     doc.text(formatoCOP(orden.total || 0), tx + totW - 8, ty + 8, { align: "right" });
 
-    doc.save(`${numOrden}.pdf`);
+    const nombreOcArchivo = `${numOrden}.pdf`;
+    if (modo === "ver") {
+      abrirVisorPdfBlob(doc.output("blob"), nombreOcArchivo, `${esPreOrden ? "Pre-orden" : "Orden de Compra"} · ${numOrden}`);
+    } else {
+      doc.save(nombreOcArchivo);
+    }
   }
 
   let generandoOrden = false;
@@ -2515,12 +2695,13 @@
 
     generandoOrden = true;
     try {
-      // Prevenir duplicados consultando órdenes existentes en BD
+      // Prevenir duplicados consultando órdenes existentes en BD (abortar si falla la verificación)
       const { data: existentes, error: errExist } = await window.sb
         .from("compras_ordenes")
         .select("id, numero_orden")
         .eq("solicitud_id", sol.id);
-      if (!errExist && Array.isArray(existentes) && existentes.length > 0) {
+      if (errExist) throw errExist;
+      if (Array.isArray(existentes) && existentes.length > 0) {
         actualizarBotonesOrden("ordenada", sol.id);
         return mostrarAviso("Esta solicitud ya tiene orden(es) de compra generada(s).", "info");
       }
@@ -2542,8 +2723,11 @@
       itemsActuales.forEach((it) => {
         const calc = calcularItemComparativo(it, { trm, monedas });
         if (!calc.ganadorId || !calc.precioGanador) return;
-        if (!porProveedor.has(calc.ganadorId)) porProveedor.set(calc.ganadorId, []);
-        porProveedor.get(calc.ganadorId).push({
+        const grupoClave = claveProveedorUnificada(calc.ganadorId);
+        if (!porProveedor.has(grupoClave)) {
+          porProveedor.set(grupoClave, { provId: calc.ganadorId, items: [] });
+        }
+        porProveedor.get(grupoClave).items.push({
           ...it,
           precio_ganador: Math.round(calc.precioGanador),
           descuento_pct: calc.descuentoPct,
@@ -2581,8 +2765,9 @@
       let indiceFallback = ordenes.length;
       let erroresGastos = [];
       let gastosInsertados = 0;
+      const ordenesParaPdf = [];
 
-      for (const [provId, itemsProv] of porProveedor.entries()) {
+      for (const { provId, items: itemsProv } of porProveedor.values()) {
         const prov = proveedores.find((p) => p.id === provId) || {};
         const subtotalBruto = Math.round(
           itemsProv.reduce((a, it) => a + Number(it.cantidad_solicitada) * Number(it.precio_ganador), 0)
@@ -2645,10 +2830,11 @@
             const descPct = Math.min(100, Math.max(0, Number(it.descuento_pct || 0)));
             const valorSinIva = Number(it.precio_ganador) * (1 - descPct / 100);
             const valorUnitReal = Math.round(valorSinIva * factorIvaGasto);
+            const tipoGasto = it.tipo_costo || it.presupuesto_items?.tipo_costo || "Sin clasificar";
             return {
               proyecto_id: solicitudActual.proyecto_id,
               fecha: hoyLocal(),
-              tipo: "Material",
+              tipo: tipoGasto,
               proveedor_id: provId,
               documento: numeroOrden,
               presupuesto_item_id: it.presupuesto_item_id || null,
@@ -2667,23 +2853,51 @@
           }
         }
 
-        await generarPdfOrdenCompra(
-          { ...ord, iva_porcentaje: ivaPct, descuento_total: descuentoTotal, retefuente, reteica, reteiva },
+        ordenesParaPdf.push({
+          orden: { ...ord, iva_porcentaje: ivaPct, descuento_total: descuentoTotal, retefuente, reteica, reteiva },
           emp,
           prov,
-          itemsProv
-        );
+          itemsProv,
+        });
       }
 
+      // Actualizar estado a "ordenada" ANTES de abrir/descargar PDFs (evita quedar atascado en "aprobada")
       const { error: errSol } = await window.sb.from("compras_solicitudes").update({ estado: "ordenada" }).eq("id", solicitudActual.id);
       if (errSol) throw errSol;
       solicitudActual.estado = "ordenada";
-      document.getElementById("cmp-estado-badge").innerHTML = badgeHtml(ESTADOS_SOL, "ordenada");
+      const cmpEstEl = document.getElementById("cmp-estado-badge");
+      if (cmpEstEl) cmpEstEl.innerHTML = badgeHtml(ESTADOS_SOL, "ordenada");
       actualizarBotonesOrden("ordenada", solicitudActual.id);
+
+      // Notificar a Proyectos (director, equipo y coordinador asignado) que se emitió OC / Pre-orden
+      const numsEmitidos = ordenesParaPdf.map((x) => x.orden.numero_orden).filter(Boolean).join(", ");
+      await registrarNotificacion({
+        tipo: "orden_compra",
+        titulo: `${esPctronic ? "Pre-orden" : "Orden de compra"} emitida: ${numsEmitidos || solicitudActual.numero || ""}`,
+        mensaje: `${proyectoObj?.nombre || solicitudActual.titulo || ""} · ${ordenesParaPdf.length} documento(s) listo(s) desde ${solicitudActual.numero || ""}.`,
+        url: solicitudActual.proyecto_id ? `proyecto-detalle.html?id=${encodeURIComponent(solicitudActual.proyecto_id)}` : "compras.html",
+        rol_destino: ["director_proyectos", "proyectos"],
+        usuario_destino:
+          proyectoObj?.coordinador_id && proyectoObj.coordinador_id !== session.user.id
+            ? proyectoObj.coordinador_id
+            : null,
+        proyecto_id: solicitudActual.proyecto_id || null,
+      });
 
       cerrarModal(modalCmp);
       cerrarModal(modalComite);
       await cargarDatos();
+
+      // Abrir visor integrado si es 1 documento; descargar si son varios
+      for (const entry of ordenesParaPdf) {
+        try {
+          await generarPdfOrdenCompra(entry.orden, entry.emp, entry.prov, entry.itemsProv, {
+            modo: ordenesParaPdf.length === 1 ? "ver" : "descargar",
+          });
+        } catch (pdfErr) {
+          console.warn("Error al generar PDF de orden:", pdfErr);
+        }
+      }
 
       if (erroresGastos.length > 0) {
         mostrarAviso(
@@ -2828,18 +3042,30 @@
     if (!btn) return;
     const ord = ordenes.find((o) => o.id === btn.dataset.pdfOrden);
     if (!ord) return;
-    const { data: items, error: errItems } = await window.sb
+    let { data: items, error: errItems } = await window.sb
       .from("compras_solicitud_items")
-      .select("*")
-      .eq("solicitud_id", ord.solicitud_id)
-      .eq("proveedor_ganador_id", ord.proveedor_id);
+      .select("*, presupuesto_items(referencia)")
+      .eq("solicitud_id", ord.solicitud_id);
+    if (errItems && esErrorColumnaFaltante(errItems)) {
+      ({ data: items, error: errItems } = await window.sb
+        .from("compras_solicitud_items")
+        .select("*")
+        .eq("solicitud_id", ord.solicitud_id));
+    }
     if (errItems) return manejarError(errItems, "No se pudieron cargar los ítems de la orden");
-    await generarPdfOrdenCompra(ord, ord.empresas, ord.proveedores, items || []);
+    const claveOrdProv = claveProveedorUnificada(ord.proveedor_id);
+    const itemsOrd = (items || [])
+      .filter((it) => it.proveedor_ganador_id === ord.proveedor_id || (claveOrdProv && claveProveedorUnificada(it.proveedor_ganador_id) === claveOrdProv))
+      .map((it) => ({ ...it, referencia: it.referencia || it.presupuesto_items?.referencia || null }));
+    await generarPdfOrdenCompra(ord, ord.empresas, ord.proveedores, itemsOrd, { modo: "ver" });
   });
 
   // Tecla Escape para cerrar el modal superior activo
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    if (modalVisorPdf && !modalVisorPdf.classList.contains("hidden")) {
+      return cerrarVisorPdf();
+    }
     if (modalEliminar && !modalEliminar.classList.contains("hidden")) {
       pendienteEliminar = null;
       return cerrarModal(modalEliminar);
@@ -2850,7 +3076,7 @@
     if (!modalNueva.classList.contains("hidden")) return cerrarModal(modalNueva);
   });
 
-  // Inicialización + soporte de deep-link ?solicitud=<id>
+  // Inicialización + soporte de deep-link ?solicitud=<id>&comite=1
   await cargarCatalogos();
   await cargarDatos();
 

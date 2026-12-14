@@ -369,9 +369,16 @@ function renderTopbar(titulo) {
         <div id="notif-popover" class="hidden absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-gray-200 bg-white shadow-xl z-50 overflow-hidden">
           <div class="flex items-center justify-between border-b border-gray-100 px-4 py-3 bg-gray-50/70">
             <span class="text-xs font-bold uppercase tracking-wider text-gray-700">Notificaciones</span>
-            <button type="button" id="btn-notif-marcar-todas" class="text-[11px] font-semibold text-primary hover:underline">
-              Marcar todas como leídas
-            </button>
+            <div class="flex items-center gap-2">
+              <button type="button" id="btn-notif-desktop" title="Activar notificaciones de escritorio"
+                class="hidden inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-gray-600 hover:bg-gray-100">
+                <span class="material-symbols-outlined text-[13px]" aria-hidden="true">desktop_windows</span>
+                <span id="btn-notif-desktop-lbl">Escritorio</span>
+              </button>
+              <button type="button" id="btn-notif-marcar-todas" class="text-[11px] font-semibold text-primary hover:underline">
+                Marcar todas
+              </button>
+            </div>
           </div>
           <div id="notif-lista" class="max-h-80 overflow-y-auto divide-y divide-gray-100">
             <p class="px-4 py-6 text-center text-xs text-gray-400">Sin notificaciones recientes.</p>
@@ -536,12 +543,84 @@ function inicializarNotificaciones({ session, rolNorm }) {
   const popover = document.getElementById("notif-popover");
   const listaEl = document.getElementById("notif-lista");
   const btnMarcarTodas = document.getElementById("btn-notif-marcar-todas");
+  const btnDesktop = document.getElementById("btn-notif-desktop");
+  const btnDesktopLbl = document.getElementById("btn-notif-desktop-lbl");
   if (!wrap || !btn || !badge || !popover || !listaEl || !session?.user?.id) return;
 
   const uid = session.user.id;
   let items = [];
   let tablaDisponible = true;
   let avisosOcultos = leerFlagLocalStorage(NOTIF_HIDE_KEY);
+  const notifsDesktopEmitidas = new Set();
+  let cargaInicialHecha = false;
+
+  const sincronizarBotonDesktop = () => {
+    if (!btnDesktop || typeof window.Notification === "undefined") return;
+    btnDesktop.classList.remove("hidden");
+    const perm = window.Notification.permission;
+    if (perm === "granted") {
+      if (btnDesktopLbl) btnDesktopLbl.textContent = "Escritorio ON";
+      btnDesktop.className = "inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700";
+    } else if (perm === "denied") {
+      if (btnDesktopLbl) btnDesktopLbl.textContent = "Bloqueadas";
+      btnDesktop.className = "inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700";
+    } else {
+      if (btnDesktopLbl) btnDesktopLbl.textContent = "Activar escritorio";
+      btnDesktop.className = "inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-gray-600 hover:bg-gray-100";
+    }
+  };
+  sincronizarBotonDesktop();
+
+  btnDesktop?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (typeof window.Notification === "undefined") return;
+    try {
+      const res = await window.Notification.requestPermission();
+      sincronizarBotonDesktop();
+      if (res === "granted") {
+        new window.Notification("Pctronic · Notificaciones activas", {
+          body: "Recibirás avisos de aprobaciones, ofertas y proyectos en este equipo.",
+          icon: "assets/img/favicon-32x32.png",
+        });
+      }
+    } catch (err) { /* navegador no permitió */ }
+  });
+
+  const aplicaNotificacionAUsuario = (n) => {
+    if (!n) return false;
+    const roles = Array.isArray(n.rol_destino) ? n.rol_destino : [];
+    if (n.usuario_destino && n.usuario_destino === uid) return true;
+    if (roles.length && (roles.includes(rolNorm) || (rolNorm === "super_usuario" && roles.includes("admin")))) return true;
+    return !n.usuario_destino && roles.length === 0;
+  };
+
+  const dispararNotificacionDesktop = (n) => {
+    if (
+      avisosOcultos ||
+      typeof window.Notification === "undefined" ||
+      window.Notification.permission !== "granted" ||
+      !n?.id ||
+      notifsDesktopEmitidas.has(n.id) ||
+      n.creado_por === uid ||
+      !esNoLeida(n)
+    ) {
+      return;
+    }
+    notifsDesktopEmitidas.add(n.id);
+    try {
+      const notif = new window.Notification(n.titulo || "Pctronic", {
+        body: n.mensaje || "Nueva actualización en la plataforma.",
+        icon: "assets/img/favicon-32x32.png",
+      });
+      const href = sanitizarUrlNotif(n.url);
+      if (href) {
+        notif.onclick = () => {
+          window.focus();
+          window.location.href = href;
+        };
+      }
+    } catch (e) { /* entorno sin Notification constructor */ }
+  };
 
   const aplicarVisibilidadAvisos = () => {
     btn.classList.toggle("hidden", avisosOcultos);
@@ -640,14 +719,13 @@ function inicializarNotificaciones({ session, rolNorm }) {
         return;
       }
       const raw = data || [];
-      items = raw
-        .filter((n) => {
-          const roles = Array.isArray(n.rol_destino) ? n.rol_destino : [];
-          if (n.usuario_destino && n.usuario_destino === uid) return true;
-          if (roles.length && (roles.includes(rolNorm) || (rolNorm === "super_usuario" && roles.includes("admin")))) return true;
-          return !n.usuario_destino && roles.length === 0;
-        })
-        .slice(0, 20);
+      items = raw.filter(aplicaNotificacionAUsuario).slice(0, 20);
+      if (!cargaInicialHecha) {
+        items.forEach((n) => notifsDesktopEmitidas.add(n.id));
+        cargaInicialHecha = true;
+      } else {
+        items.forEach(dispararNotificacionDesktop);
+      }
       pintar();
     } catch (e) {
       tablaDisponible = false;
@@ -728,6 +806,26 @@ function inicializarNotificaciones({ session, rolNorm }) {
   });
 
   cargar();
+
+  try {
+    if (typeof window.sb?.channel === "function") {
+      window.sb
+        .channel("pct-notificaciones-live")
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "notificaciones" }, (payload) => {
+          const nueva = payload?.new;
+          if (nueva && aplicaNotificacionAUsuario(nueva)) {
+            items = [nueva, ...items.filter((x) => x.id !== nueva.id)].slice(0, 20);
+            pintar();
+            dispararNotificacionDesktop(nueva);
+          }
+        })
+        .subscribe();
+    }
+  } catch (e) { /* realtime opcional */ }
+
+  setInterval(() => {
+    if (!document.hidden && tablaDisponible) cargar();
+  }, 60000);
 }
 
 async function inicializarApp() {
@@ -868,9 +966,11 @@ async function inicializarApp() {
   const archivoActual = (window.location.pathname.split("/").pop() || "").toLowerCase();
   const esArchivoLibre = ["perfil.html", "index.html", "login.html", ""].includes(archivoActual);
   const esPaginaAdmin = page === "usuarios" || archivoActual === "usuarios.html" || page === "configuracion" || archivoActual === "configuracion.html";
+  const esComercialResumenProyecto = rolNorm === "comercial" && archivoActual === "proyecto-detalle.html";
   const paginaPermitida = esPaginaAdmin
     ? Boolean(rolCfg.admin)
-    : paginasLibres.has(page) ||
+    : esComercialResumenProyecto ||
+      paginasLibres.has(page) ||
       esArchivoLibre ||
       allowedPages.includes(page) ||
       (archivoActual && allowedFiles.includes(archivoActual));

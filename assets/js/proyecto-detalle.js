@@ -34,10 +34,27 @@
     }
   }
 
+  const esComercialSoloResumen = window.PCT_ROL_INFO?.rol === "comercial";
+
+  if (esComercialSoloResumen) {
+    const backLink = document.querySelector('a[href="proyectos.html"]');
+    if (backLink) {
+      backLink.href = "crm.html";
+      backLink.innerHTML = `<span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span> Volver al CRM`;
+    }
+    const mainEl = document.querySelector("main");
+    if (mainEl) {
+      const aviso = document.createElement("div");
+      aviso.className = "rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-medium text-blue-800";
+      aviso.textContent = "Vista Comercial (solo lectura): puedes consultar el resumen de avance, facturación y estado general del proyecto.";
+      mainEl.insertBefore(aviso, document.getElementById("encabezado-proyecto"));
+    }
+  }
+
   // --------------------------------------------------------------------
   // Pestañas
   // --------------------------------------------------------------------
-  const TABS = [
+  const TODAS_TABS = [
     { id: "resumen", label: "Resumen" },
     { id: "inicio", label: "Inicio" },
     { id: "cotizacion", label: "Cotización" },
@@ -49,49 +66,35 @@
     { id: "gastos", label: "Gastos" },
     { id: "documentos", label: "Documentos" },
   ];
+  const TABS = esComercialSoloResumen ? [TODAS_TABS[0]] : TODAS_TABS;
   let tabActiva = null;
   let ultimaCargaMs = Date.now();
   let dirty = false;
   const TTL_RECARGA_MS = 15000;
 
   // --------------------------------------------------------------------
-  // Encabezado
+  // Encabezado compacto (sin duplicar los KPIs de Resumen)
   // --------------------------------------------------------------------
   const pintarEncabezado = () => {
     const p = PCT.estado.proyecto;
-    const av = PCT.avanceFisico();
-    const mg = PCT.margenActual();
-    const colorMg = mg.margen > 0 ? "text-green-600" : mg.margen < 0 ? "text-red-600" : "text-gray-900";
+    const coord = p.coordinador_nombre || p.director_proyecto || "Sin coordinador";
     document.getElementById("encabezado-proyecto").innerHTML = `
-      <div class="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div class="flex flex-wrap items-center gap-3">
-            <h1 class="text-xl font-bold text-gray-900">${escapeHtml(p.nombre)}</h1>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="text-lg font-bold text-gray-900 truncate">${escapeHtml(p.nombre)}</h1>
             ${badgeHtml(ESTADOS_PROYECTO, p.estado)}
+            <span class="rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-medium text-gray-600">${p.tipo_contrato === "aiu" ? "AIU" : "IVA pleno"}</span>
           </div>
-          <p class="mt-1 text-sm text-gray-500">
-            ${escapeHtml(p.clientes?.nombre || "Sin cliente")} ${p.ciudad ? "· " + escapeHtml(p.ciudad) : ""}
-            ${p.numero_contrato ? "· Contrato " + escapeHtml(p.numero_contrato) : ""}
-            ${p.empresas?.nombre ? "· " + escapeHtml(p.empresas.nombre) : ""}
+          <p class="mt-0.5 text-xs text-gray-500">
+            ${escapeHtml(p.clientes?.nombre || "Sin cliente")}
+            ${p.ciudad ? " · " + escapeHtml(p.ciudad) : ""}
+            ${p.numero_contrato ? " · Contrato " + escapeHtml(p.numero_contrato) : ""}
+            ${p.empresas?.nombre ? " · " + escapeHtml(p.empresas.nombre) : ""}
+            · Coord: <span class="font-medium text-gray-700">${escapeHtml(coord)}</span>
           </p>
         </div>
-        <div class="grid w-full grid-cols-1 divide-y divide-gray-100 rounded-lg border border-gray-100 bg-gray-50/60 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <div class="px-4 py-3">
-            <p class="text-[11px] font-semibold uppercase text-gray-500">Avance físico real</p>
-            <p class="mt-0.5 text-lg font-bold tabular-nums text-gray-900">${PCT.fmtPct(av.pct)}</p>
-            <div class="barra-progreso mt-1.5"><span style="width:${Math.round(av.pct * 100)}%"></span></div>
-          </div>
-          <div class="px-4 py-3" title="Facturado (cortes de cliente, sin IVA) menos gastado (Gastos)">
-            <p class="text-[11px] font-semibold uppercase text-gray-500">Margen bruto actual</p>
-            <p class="mt-0.5 text-lg font-bold tabular-nums ${colorMg}">${formatoMoneda(mg.margen)}${mg.pct !== null ? ` <span class="text-xs font-semibold">${PCT.fmtPct(mg.pct)}</span>` : ""}</p>
-            <p class="mt-0.5 truncate text-[11px] text-gray-400">Facturado ${formatoMoneda(mg.facturado)} · Gastado ${formatoMoneda(mg.gastado)}</p>
-          </div>
-          <div class="px-4 py-3">
-            <p class="text-[11px] font-semibold uppercase text-gray-500">Valor del contrato</p>
-            <p class="mt-0.5 text-lg font-bold tabular-nums text-gray-900">${formatoMoneda(p.valor_total)}</p>
-            <p class="mt-0.5 text-[11px] text-gray-400">${p.tipo_contrato === "aiu" ? "Esquema AIU" : "IVA pleno"}</p>
-          </div>
-        </div>
+        ${p.comercial_responsable ? `<div class="text-xs text-gray-500">Comercial: <strong class="text-gray-800">${escapeHtml(p.comercial_responsable)}</strong></div>` : ""}
       </div>`;
   };
 
@@ -144,14 +147,18 @@
     const kpi = (t, v, s = "") => `<div class="rounded-xl border border-gray-200 bg-white p-4"><p class="text-[11px] font-semibold uppercase text-gray-500">${t}</p><p class="mt-1 text-xl font-bold tabular-nums text-gray-900">${v}</p>${s ? `<p class="mt-1 text-xs text-gray-400">${s}</p>` : ""}</div>`;
     const fila = (k, v) => `<div class="flex justify-between gap-4 py-1.5"><dt class="text-gray-500">${k}</dt><dd class="text-right font-medium text-gray-900">${v || "—"}</dd></div>`;
     const margenPpto = c.ingreso - base.costo;
+    const margenPptoPct = c.ingreso ? margenPpto / c.ingreso : null;
+    const mgActual = PCT.margenActual();
+    const pctFacturado = c.ingreso > 0 ? Math.min(1, mgActual.facturado / c.ingreso) : 0;
+    const fmtPctNum = (v) => `${Math.round(PCT.num(v) * 100) / 100}%`;
     root.innerHTML = `
       <div class="space-y-4">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           ${kpi("Valor del contrato", formatoMoneda(c.total), `Ingreso sin IVA ${formatoMoneda(c.ingreso)}`)}
-          ${kpi("Avance físico real", PCT.fmtPct(av.pct), "Desde el avance diario")}
-          ${kpi("Costo presupuestado", formatoMoneda(base.costo), `Materiales y equipos · ${base.n} ítems`)}
-          ${kpi("Margen bruto presupuestado", formatoMoneda(margenPpto), c.ingreso ? PCT.fmtPct(margenPpto / c.ingreso) + " del ingreso" : "")}
-          ${kpi("Anticipo", formatoMoneda(c.anticipo), `${p.anticipo_porcentaje}% pactado · recibido ${formatoMoneda(p.anticipo_recibido)}`)}
+          ${kpi("Avance físico vs Facturado", `${PCT.fmtPct(av.pct)} <span class="text-xs font-semibold text-emerald-700">· ${PCT.fmtPct(pctFacturado)} fact.</span>`, `Facturado ${formatoMoneda(mgActual.facturado)}`)}
+          ${kpi("Costo presupuestado", formatoMoneda(base.costo), `Gastado real ${formatoMoneda(mgActual.gastado)} · ${base.n} ítems`)}
+          ${kpi("Margen bruto actual", `${formatoMoneda(mgActual.margen)}${mgActual.pct !== null ? ` <span class="text-xs font-semibold ${mgActual.margen >= 0 ? "text-emerald-700" : "text-rose-700"}">(${PCT.fmtPct(mgActual.pct)})</span>` : ""}`, `Presupuestado: ${formatoMoneda(margenPpto)}${margenPptoPct !== null ? ` (${PCT.fmtPct(margenPptoPct)})` : ""}`)}
+          ${kpi("Anticipo", formatoMoneda(c.anticipo), `${fmtPctNum(p.anticipo_porcentaje)} pactado · recibido ${formatoMoneda(p.anticipo_recibido)}`)}
         </div>
         <div class="rounded-xl border border-gray-200 bg-white p-5">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -179,7 +186,8 @@
               ${fila("Comercial", escapeHtml(p.comercial_responsable || ""))}
               ${fila("Contratista de mano de obra", escapeHtml(p.contratista?.nombre || "Personal propio"))}
               ${fila("Tipo de proyecto", escapeHtml((p.tipo_proyecto || []).join(", ")))}
-              ${fila("Tipo de contrato", p.tipo_contrato === "aiu" ? `AIU (A ${p.administracion_porcentaje}% · I ${p.imprevistos_porcentaje}% · U ${p.utilidad_porcentaje}%)` : "IVA pleno")}
+              ${fila("Tipo de contrato", p.tipo_contrato === "aiu" ? `AIU (A ${fmtPctNum(p.administracion_porcentaje)} · I ${fmtPctNum(p.imprevistos_porcentaje)} · U ${fmtPctNum(p.utilidad_porcentaje)})` : "IVA pleno")}
+              ${PCT.num(p.retencion_garantia_porcentaje) > 0 ? fila("Retención de garantía", fmtPctNum(p.retencion_garantia_porcentaje)) : ""}
             </dl>
           </div>
           <div class="rounded-xl border border-gray-200 bg-white p-5">

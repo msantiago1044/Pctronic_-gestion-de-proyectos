@@ -435,3 +435,47 @@ test("util.js: categorías de proveedor deduplican extras, mantienen 'Otro' al f
   assert.equal(moneyInput.value, "");
   assert.equal(ctx.valorMoneda(moneyInput), 0);
 });
+
+test("proy/core.js: PCT.acta deduce amortización de anticipo y retención de garantía (10%)", () => {
+  const proyectoIva = {
+    tipo_contrato: "iva_pleno",
+    iva_porcentaje: 19,
+    anticipo_porcentaje: 30,
+    retencion_garantia_porcentaje: 10,
+  };
+  // CD = 1,000,000 -> total = 1,190,000; anticipo = -357,000; retención = -119,000; neto = 714,000
+  const acta10 = PCT.acta(1000000, proyectoIva);
+  assert.equal(acta10.total, 1190000);
+  assert.equal(acta10.retencionPct, 10);
+  assert.equal(acta10.retencion, -Math.round(acta10.total * 0.1));
+  assert.equal(acta10.amortizacion, -acta10.total * 0.3);
+  assert.equal(acta10.neto, acta10.total + acta10.amortizacion + acta10.retencion);
+
+  const actaSinRet = PCT.acta(1000000, { ...proyectoIva, retencion_garantia_porcentaje: 0 });
+  assert.equal(actaSinRet.retencion, 0);
+  assert.equal(actaSinRet.retencionPct, 0);
+  assert.equal(actaSinRet.neto, actaSinRet.total + actaSinRet.amortizacion);
+});
+
+test("proy/core.js: PCT.avanceFisico excluye ítems marcados con medible_avance === false", () => {
+  const prevEjec = PCT.estado.ejec;
+  PCT.estado.ejec = new Map([
+    ["m1", { cant_ejecutada: 5 }],
+    ["m2", { cant_ejecutada: 0 }],
+    ["m3", { cant_ejecutada: 1 }],
+  ]);
+  try {
+    const items = [
+      { id: "m1", tipo: "item", cantidad: 10, pu_venta: 100, es_adicional: false, medible_avance: true },
+      { id: "m2", tipo: "item", cantidad: 10, pu_venta: 900, es_adicional: false, medible_avance: false },
+      { id: "m3", tipo: "item", cantidad: 2, pu_venta: 50, es_adicional: true, medible_avance: false },
+    ];
+    const av = PCT.avanceFisico(items);
+    assert.equal(av.cd, 1000); // excluye m2 (9000) y adicional m3
+    assert.equal(av.ejecBase, 500);
+    assert.equal(av.ejecAdic, 50); // adicionales aún se reportan aparte
+    assert.equal(av.pct, 0.5);
+  } finally {
+    PCT.estado.ejec = prevEjec;
+  }
+});

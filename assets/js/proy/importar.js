@@ -161,6 +161,7 @@ function evaluarAritmeticaSegura(expr) {
     ["concepto_alquiler", (h) => h.startsWith("concepto")],
     ["cu_alquiler", (h) => h.startsWith("c.u. alquiler")],
     ["pu_contratista", (h) => h.includes("contratista") && h.startsWith("pu")],
+    ["tipo_costo", (h) => h === "tipo de costo" || h === "tipo costo" || h === "tipo gasto" || h === "categoria"],
   ];
 
   const COLUMNAS_INTERNAS = [
@@ -178,8 +179,21 @@ function evaluarAritmeticaSegura(expr) {
     ],
     ["moneda_col", (h) => h === "moneda" || h === "divisa" || h === "currency"],
     ["trm_col", (h) => h === "trm" || h.startsWith("trm ") || h === "tasa cambio" || h === "tasa de cambio"],
-    ["tipo_col", (h) => h === "tipo" || h === "categoria" || h === "tipo costo"],
+    ["tipo_col", (h) => h === "tipo" || h === "categoria" || h === "tipo costo" || h === "tipo de costo" || h === "tipo gasto"],
   ];
+
+  const normalizarTipoCosto = (v) => {
+    const s = PCT.norm(v);
+    if (!s) return undefined;
+    if (s.includes("equip")) return "Equipo";
+    if (s.includes("suministr")) return "Suministro";
+    if (s.includes("alquil")) return "Alquiler";
+    if (s.includes("transport") || s.includes("flete") || s.includes("envio")) return "Transporte";
+    if (s.includes("mano") || s.includes("contratist") || s.includes("instalac") || s === "mo") return "Mano de obra contratista";
+    if (s.includes("mater") || s.includes("consum")) return "Material";
+    if (s.includes("sin clasif")) return "Sin clasificar";
+    return String(v).trim();
+  };
 
   // La tabla termina en la primera celda vacía después de "Descripción": así
   // las columnas internas que algunas cotizaciones traen a la derecha
@@ -429,6 +443,12 @@ function evaluarAritmeticaSegura(expr) {
       };
       if (monedaCosto !== undefined) filaItem.moneda_costo = monedaCosto;
       if (costoOrigenUsd !== undefined) filaItem.costo_origen_usd = costoOrigenUsd;
+      const tipoCostoRaw =
+        tipo === "item"
+          ? g("tipo_costo") || (internos.tipo_col !== undefined ? f[internos.tipo_col] : "")
+          : "";
+      const tipoCostoNorm = tipo === "item" ? normalizarTipoCosto(tipoCostoRaw) : undefined;
+      if (tipoCostoNorm !== undefined) filaItem.tipo_costo = tipoCostoNorm;
       items.push(filaItem);
     }
     if (!items.some((i) => i.tipo === "item")) avisos.push("La hoja no tiene ítems todavía.");
@@ -1134,12 +1154,14 @@ function evaluarAritmeticaSegura(expr) {
       const copia = { ...fila };
       delete copia.moneda_costo;
       delete copia.costo_origen_usd;
+      delete copia.tipo_costo;
       return copia;
     };
     const filas = items.map((it, i) => {
       const base = { ...it, ...extra, proyecto_id: proyectoId, orden: desde + i + 1 };
       if (base.moneda_costo === undefined) delete base.moneda_costo;
       if (base.costo_origen_usd === undefined) delete base.costo_origen_usd;
+      if (base.tipo_costo === undefined) delete base.tipo_costo;
       return base;
     });
     let usarSinColumnasNuevas = false;
@@ -1153,7 +1175,7 @@ function evaluarAritmeticaSegura(expr) {
           !usarSinColumnasNuevas &&
           (error.code === "42703" ||
             error.code === "PGRST204" ||
-            /moneda_costo|costo_origen_usd|column/i.test(msg));
+            /moneda_costo|costo_origen_usd|tipo_costo|column/i.test(msg));
         if (faltaColumna) {
           usarSinColumnasNuevas = true;
           const retry = await window.sb.from("presupuesto_items").insert(lote.map(limpiarExtra));
