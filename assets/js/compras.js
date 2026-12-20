@@ -1951,6 +1951,12 @@
       }
     }
 
+    const motivoEl = document.getElementById("comite-motivo-seleccion");
+    if (motivoEl) motivoEl.disabled = soloLecturaCompras;
+    if (selAprobEl) selAprobEl.disabled = soloLecturaCompras;
+    if (correoEl) correoEl.disabled = soloLecturaCompras;
+    if (comentEl) comentEl.disabled = soloLecturaCompras;
+
     const puedeAprobar = !!window.PCT_ROL_INFO?.puedeAprobarCompras;
     const bloqueada = solicitudActual.estado === "aprobada" || solicitudActual.estado === "ordenada";
     document.getElementById("comite-btn-aprobar").classList.toggle("hidden", !puedeAprobar || bloqueada);
@@ -1964,7 +1970,7 @@
         ? "Esta solicitud ya cuenta con Orden de Compra emitida."
         : puedeAprobar
         ? "Puedes aprobar o rechazar esta compra."
-        : "Solo Directivos / Dirección pueden aprobar o rechazar la compra.";
+        : "Solo Gerencia / Dirección pueden aprobar o rechazar la compra.";
 
     abrirModal(modalComite);
   }
@@ -2326,9 +2332,14 @@
   document.getElementById("comite-btn-pdf")?.addEventListener("click", () => generarPdfResumenComite({ modo: "descargar" }));
 
   document.getElementById("comite-btn-enviar-correo")?.addEventListener("click", async () => {
+    if (soloLecturaCompras) return;
     if (!solicitudActual) return;
     const selAprobId = document.getElementById("comite-aprobador-select")?.value || "";
     const correo = document.getElementById("comite-correo-aprobador")?.value?.trim() || "";
+    if (correo && typeof validarEmail === "function") {
+      const checkEmail = validarEmail(correo, { obligatorio: false });
+      if (!checkEmail.ok) return mostrarAviso(checkEmail.error, "error");
+    }
     const motivoComite = document.getElementById("comite-motivo-seleccion")?.value?.trim() || "";
     const res = calcularResumenComite();
 

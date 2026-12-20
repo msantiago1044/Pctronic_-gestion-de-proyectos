@@ -129,10 +129,10 @@ const NAV_ITEMS = [
   { page: "facturacion", href: "facturacion.html", icon: "receipt_long", label: "Facturación" },
   { page: "terceros", href: "terceros.html", icon: "groups", label: "Terceros" },
   { page: "empresas", href: "empresas.html", icon: "domain", label: "Empresas" },
-  { page: "auditoria", href: "auditoria.html", icon: "history", label: "Trazabilidad" },
 ];
 
 const NAV_ITEMS_ADMIN = [
+  { page: "auditoria", href: "auditoria.html", icon: "history", label: "Trazabilidad" },
   { page: "usuarios", href: "usuarios.html", icon: "manage_accounts", label: "Usuarios" },
   { page: "configuracion", href: "configuracion.html", icon: "settings", label: "Configuración" },
 ];
@@ -165,8 +165,8 @@ const ROLES_CONFIG = {
     true
   ),
   directivo: construirRolConfig(
-    "Directivo",
-    ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "auditoria", "suministros"],
+    "Gerente",
+    ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "suministros"],
     false
   ),
   director_comercial: construirRolConfig(
@@ -176,12 +176,12 @@ const ROLES_CONFIG = {
   ),
   jefe_comercial: construirRolConfig(
     "Jefe Comercial",
-    ["dashboard", "crm", "ofertas", "facturacion", "terceros"],
+    ["dashboard", "crm", "ofertas", "suministros", "facturacion", "terceros"],
     false
   ),
   comercial: construirRolConfig(
     "Comercial",
-    ["dashboard", "crm", "facturacion", "terceros"],
+    ["dashboard", "crm", "suministros", "facturacion", "terceros"],
     false
   ),
   preventa: construirRolConfig(
@@ -201,7 +201,7 @@ const ROLES_CONFIG = {
   ),
   jefe_compras: construirRolConfig(
     "Jefe de Compras",
-    ["dashboard", "compras", "suministros", "terceros", "proyectos", "facturacion"],
+    ["dashboard", "compras", "suministros", "terceros", "facturacion"],
     false
   ),
   compras: construirRolConfig(
@@ -218,6 +218,30 @@ function normalizarRol(rolRaw) {
   if (rolRaw === "miembro" || !rolRaw) return "proyectos";
   return ROLES_CONFIG[rolRaw] ? rolRaw : "proyectos";
 }
+
+window.PCT_FILTRAR_PERFILES_POR_FUNCION = function (perfiles, funcion, incluirIdActual = null) {
+  const mapaRoles = {
+    preventa: ["preventa"],
+    comercial: ["comercial", "jefe_comercial", "director_comercial"],
+    coordinador: ["proyectos", "director_proyectos"],
+    aprobador: ["super_usuario", "directivo", "director_comercial", "director_proyectos"],
+  };
+  const permitidos = mapaRoles[funcion];
+  const lista = Array.isArray(perfiles) ? perfiles : [];
+  if (!permitidos) return lista;
+  const filtrados = lista.filter((p) => {
+    const rolP = normalizarRol(p?.rol);
+    return permitidos.includes(rolP);
+  });
+  if (incluirIdActual) {
+    const yaEsta = filtrados.some((p) => String(p.id) === String(incluirIdActual));
+    if (!yaEsta) {
+      const legacy = lista.find((p) => String(p.id) === String(incluirIdActual));
+      if (legacy) filtrados.push({ ...legacy, _fueraDeRol: true });
+    }
+  }
+  return filtrados;
+};
 
 function primeraPaginaPermitida(modulosActivos, archivoActual = "") {
   for (const key of modulosActivos || []) {
@@ -300,7 +324,6 @@ function renderSidebar(activePage) {
       </div>
     </div>
     <nav class="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 py-4" id="nav-links">
-      ${renderNavLinksHtml(activePage, null)}
       <div id="nav-admin-slot"></div>
     </nav>
     <div class="border-t border-gray-100 p-3 space-y-1">
@@ -439,7 +462,9 @@ function tiempoRelativoNotif(fechaIso) {
 }
 
 window.PCT_NOTIFICAR = async function ({ tipo = "info", titulo, mensaje = "", url = null, rol_destino = null, usuario_destino = null, proyecto_id = null } = {}) {
-  if (!titulo || !window.sb) return;
+  if (!titulo || !window.sb) return { ok: false, dbError: "Sin título o cliente Supabase", emailResult: null };
+  let dbError = null;
+  let emailResult = null;
   try {
     const { data: sessionData } = await window.sb.auth.getSession();
     const uid = sessionData?.session?.user?.id || null;
@@ -461,27 +486,40 @@ window.PCT_NOTIFICAR = async function ({ tipo = "info", titulo, mensaje = "", ur
       leida_por: [],
       creado_por: uid,
     });
-    if (error) return;
+    if (error) {
+      dbError = error.message || String(error);
+      console.warn("[PCT_NOTIFICAR] No se pudo insertar en notificaciones:", error);
+    }
     const token = sessionData?.session?.access_token;
     if (token) {
-      fetch("/api/notificar-email", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          tipo,
-          titulo: String(titulo).slice(0, 200),
-          mensaje: String(mensaje || "").slice(0, 500),
-          url: url || null,
-          rol_destino: roles,
-          usuario_destino: usuario_destino || null,
-        }),
-      }).catch(() => {});
+      try {
+        const resp = await fetch("/api/notificar-email", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            tipo,
+            titulo: String(titulo).slice(0, 200),
+            mensaje: String(mensaje || "").slice(0, 500),
+            url: url || null,
+            rol_destino: roles,
+            usuario_destino: usuario_destino || null,
+          }),
+        });
+        emailResult = await resp.json().catch(() => null);
+        if (!resp.ok || emailResult?.ok === false) {
+          console.warn("[PCT_NOTIFICAR] Falló envío de correo:", resp.status, emailResult);
+        }
+      } catch (fetchErr) {
+        console.warn("[PCT_NOTIFICAR] Error de red al enviar correo:", fetchErr);
+      }
     }
+    return { ok: !dbError, dbError, emailResult };
   } catch (e) {
-    // Silencioso si la tabla `notificaciones` aún no ha sido migrada
+    console.warn("[PCT_NOTIFICAR] Excepción enviando notificación:", e);
+    return { ok: false, dbError: e?.message || String(e), emailResult };
   }
 };
 
@@ -719,10 +757,14 @@ function inicializarNotificaciones({ session, rolNorm }) {
       const { data, error } = await window.sb
         .from("notificaciones")
         .select("id, created_at, tipo, titulo, mensaje, url, rol_destino, usuario_destino, proyecto_id, leida_por, creado_por")
+        .or(`usuario_destino.eq.${uid},usuario_destino.is.null`)
         .order("created_at", { ascending: false })
         .limit(30);
       if (error) {
-        tablaDisponible = false;
+        console.warn("[Notificaciones] Error al consultar notificaciones:", error);
+        if (error.code === "42P01") {
+          tablaDisponible = false;
+        }
         items = [];
         pintar();
         return;
@@ -737,7 +779,7 @@ function inicializarNotificaciones({ session, rolNorm }) {
       }
       pintar();
     } catch (e) {
-      tablaDisponible = false;
+      console.warn("[Notificaciones] Excepción al cargar:", e);
       items = [];
       pintar();
     }
@@ -834,7 +876,7 @@ function inicializarNotificaciones({ session, rolNorm }) {
 
   setInterval(() => {
     if (!document.hidden && tablaDisponible) cargar();
-  }, 60000);
+  }, 20000);
 }
 
 async function inicializarApp() {
@@ -891,7 +933,6 @@ async function inicializarApp() {
   }
 
   const PROFILE_CACHE_KEY = "pct_profile_cache_v2";
-  const PROFILE_CACHE_TTL_MS = 3 * 60 * 1000;
   window.PCT_INVALIDAR_CACHE_PERFIL = () => {
     try {
       sessionStorage.removeItem(PROFILE_CACHE_KEY);
@@ -899,33 +940,35 @@ async function inicializarApp() {
     } catch (e) { /* noop */ }
   };
 
+  // Siempre consultar el perfil fresco en Supabase para reflejar cambios de rol y módulos al instante.
+  // sessionStorage queda únicamente como respaldo si la consulta falla por red.
   let profile = null;
   try {
-    const rawCache = sessionStorage.getItem(PROFILE_CACHE_KEY);
-    if (rawCache) {
-      const parsed = JSON.parse(rawCache);
-      if (parsed && parsed.uid === session.user.id && Date.now() - parsed.ts < PROFILE_CACHE_TTL_MS) {
-        profile = parsed.data;
-      }
+    const { data, error } = await window.sb
+      .from("profiles")
+      .select("*")
+      .eq("id", session.user.id)
+      .single();
+    if (!error && data) {
+      profile = data;
+      try {
+        sessionStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ uid: session.user.id, ts: Date.now(), data }));
+      } catch (e) { /* sin sessionStorage */ }
     }
-  } catch (e) { /* sin sessionStorage */ }
+  } catch (e) {
+    console.warn("No se pudo cargar el perfil en vivo; intentando caché local", e);
+  }
 
   if (!profile) {
     try {
-      const { data, error } = await window.sb
-        .from("profiles")
-        .select("*")
-        .eq("id", session.user.id)
-        .single();
-      if (!error && data) {
-        profile = data;
-        try {
-          sessionStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ uid: session.user.id, ts: Date.now(), data }));
-        } catch (e) { /* sin sessionStorage */ }
+      const rawCache = sessionStorage.getItem(PROFILE_CACHE_KEY);
+      if (rawCache) {
+        const parsed = JSON.parse(rawCache);
+        if (parsed && parsed.uid === session.user.id && parsed.data) {
+          profile = parsed.data;
+        }
       }
-    } catch (e) {
-      console.warn("No se pudo cargar el perfil", e);
-    }
+    } catch (e) { /* sin sessionStorage */ }
   }
 
   const rolRaw = profile?.rol || "miembro";
@@ -934,8 +977,9 @@ async function inicializarApp() {
   const esSuperUsuario = rolNorm === "super_usuario";
   const esDirectivo = rolNorm === "directivo";
 
+  const MODULOS_SOLO_SUPER = new Set(["usuarios", "configuracion", "auditoria"]);
   const modulosPersonalizadosRaw = !esSuperUsuario && Array.isArray(profile?.modulos_permitidos)
-    ? profile.modulos_permitidos.filter((m) => Boolean(MODULOS_CATALOGO[m]))
+    ? profile.modulos_permitidos.filter((m) => Boolean(MODULOS_CATALOGO[m]) && !MODULOS_SOLO_SUPER.has(m))
     : [];
   const usaModulosPersonalizados = modulosPersonalizadosRaw.length > 0;
   const modulosActivos = usaModulosPersonalizados ? modulosPersonalizadosRaw : rolCfg.modulos;
@@ -959,22 +1003,24 @@ async function inicializarApp() {
     puedeEliminar: esSuperUsuario,
     puedeEliminarCompras: esSuperUsuario,
     puedeVerTodosProyectos: rolNorm !== "proyectos",
-    puedeCrearProyectos: ["super_usuario", "director_proyectos"].includes(rolNorm),
+    puedeCrearProyectos: ["super_usuario", "directivo", "director_proyectos"].includes(rolNorm),
     puedeReasignarCoordinador: ["super_usuario", "directivo", "director_proyectos"].includes(rolNorm),
     puedeVerTodoCRM: ["super_usuario", "directivo", "director_comercial", "jefe_comercial"].includes(rolNorm),
-    puedeEditarCRM: ["super_usuario", "director_comercial", "jefe_comercial", "comercial"].includes(rolNorm),
+    puedeEditarCRM: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "comercial"].includes(rolNorm),
     puedeVerPreventa: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "preventa"].includes(rolNorm),
     puedeVerTodasOfertas: ["super_usuario", "directivo", "director_comercial", "jefe_comercial"].includes(rolNorm),
-    puedeEditarOfertas: ["super_usuario", "director_comercial", "jefe_comercial", "preventa"].includes(rolNorm),
+    puedeEditarOfertas: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "preventa"].includes(rolNorm),
     puedeGestionarEmpresas: rolNorm === "super_usuario",
-    puedeVerAuditoria: esSuperUsuario || esDirectivo,
-    puedeRegistrarClientes: ["super_usuario", "director_comercial", "jefe_comercial", "comercial", "preventa"].includes(rolNorm),
-    puedeRegistrarContratistas: ["super_usuario", "director_proyectos", "proyectos"].includes(rolNorm),
-    puedeRegistrarProveedores: ["super_usuario", "jefe_compras", "compras"].includes(rolNorm),
+    puedeVerAuditoria: esSuperUsuario,
+    puedeRegistrarClientes: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "comercial", "preventa"].includes(rolNorm),
+    puedeRegistrarContratistas: ["super_usuario", "directivo", "director_proyectos", "proyectos"].includes(rolNorm),
+    puedeRegistrarProveedores: ["super_usuario", "directivo", "director_comercial", "director_proyectos", "jefe_compras", "compras"].includes(rolNorm),
     puedeCrearTerceros:
       esSuperUsuario ||
-      ["director_comercial", "jefe_comercial", "comercial", "preventa", "director_proyectos", "proyectos", "jefe_compras", "compras"].includes(rolNorm),
+      ["directivo", "director_comercial", "jefe_comercial", "comercial", "preventa", "director_proyectos", "proyectos", "jefe_compras", "compras"].includes(rolNorm),
+    puedeEditarTerceros: true,
     comprasSoloLectura: rolNorm === "proyectos",
+    suministrosSoloLectura: !["super_usuario", "directivo", "jefe_compras", "compras"].includes(rolNorm),
   };
 
   // Guardia de ruta por rol / módulos permitidos
@@ -987,7 +1033,7 @@ async function inicializarApp() {
   const paginaPermitida = esPaginaAdmin
     ? Boolean(rolCfg.admin)
     : esPaginaAuditoria
-      ? Boolean(esSuperUsuario || esDirectivo)
+      ? Boolean(esSuperUsuario)
       : esComercialResumenProyecto ||
         paginasLibres.has(page) ||
         esArchivoLibre ||
@@ -1059,6 +1105,37 @@ async function inicializarApp() {
   if (session && page !== "login" && page !== "index") {
     inicializarNotificaciones({ session, rolNorm });
     montarBurbujaFeedback({ session, profile, page, title: titulo, rolNorm });
+
+    // Escuchar en vivo cambios de rol / módulos hechos por el Super Usuario
+    try {
+      if (typeof window.sb?.channel === "function") {
+        window.sb
+          .channel(`pct-profile-live-${session.user.id}`)
+          .on(
+            "postgres_changes",
+            { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${session.user.id}` },
+            (payload) => {
+              const nuevo = payload?.new;
+              if (!nuevo) return;
+              const rolCambio = normalizarRol(nuevo.rol) !== rolNorm;
+              const modsPrev = JSON.stringify(Array.isArray(profile?.modulos_permitidos) ? profile.modulos_permitidos : null);
+              const modsNuevo = JSON.stringify(Array.isArray(nuevo.modulos_permitidos) ? nuevo.modulos_permitidos : null);
+              if (rolCambio || modsPrev !== modsNuevo) {
+                window.PCT_INVALIDAR_CACHE_PERFIL();
+                if (typeof mostrarAviso === "function") {
+                  mostrarAviso("Tus permisos fueron actualizados. Recargando...", "info");
+                }
+                setTimeout(() => window.location.reload(), 900);
+              }
+            }
+          )
+          .subscribe();
+      }
+    } catch (e) { /* realtime opcional */ }
+  }
+
+  if (typeof activarValidacionesCampos === "function") {
+    activarValidacionesCampos(document);
   }
 
   return { session, profile };

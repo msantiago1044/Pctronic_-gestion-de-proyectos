@@ -24,12 +24,7 @@
 
   function puedeEditarTercero(t) {
     if (!t) return false;
-    return (
-      esSuperUsuario ||
-      (Boolean(t.es_cliente) && puedeRegistrarClientes) ||
-      (Boolean(t.es_proveedor) && puedeRegistrarProveedores) ||
-      (Boolean(t.es_contratista) && puedeRegistrarContratistas)
-    );
+    return rolInfo.puedeEditarTerceros !== false;
   }
 
   function configurarEstadoCheckboxRol(chk, permitido) {
@@ -55,8 +50,8 @@
       const banner = document.createElement("div");
       banner.className = "rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-medium text-blue-900";
       banner.textContent = permitidos.length
-        ? `Permisos por área: tu rol solo puede registrar y editar terceros de tipo ${permitidos.join(", ")}. Los demás tipos están en modo consulta.`
-        : "Modo solo lectura: tu rol puede consultar Terceros, pero no registrar ni editar registros.";
+        ? `Permisos por área: tu rol puede registrar nuevos terceros de tipo ${permitidos.join(", ")} y editar datos generales de cualquier tercero existente.`
+        : "Tu rol puede consultar y editar datos generales de terceros existentes, pero no crear nuevos registros.";
       mainEl.insertBefore(banner, mainEl.firstChild);
     }
   }
@@ -101,6 +96,8 @@
     editandoId = tercero ? tercero.id : null;
     document.getElementById("modal-titulo").textContent = tercero ? "Editar tercero" : "Nuevo tercero";
     document.getElementById("t-nombre").value = tercero?.nombre || "";
+    const inpContacto = document.getElementById("t-contacto-nombre");
+    if (inpContacto) inpContacto.value = tercero?.contacto_nombre || "";
     document.getElementById("t-identificacion").value = tercero?.identificacion || "";
     document.getElementById("t-telefono").value = tercero?.telefono || "";
     document.getElementById("t-email").value = tercero?.email || "";
@@ -351,6 +348,7 @@
       if (!texto) return true;
       return (
         (t.nombre || "").toLowerCase().includes(texto) ||
+        (t.contacto_nombre || "").toLowerCase().includes(texto) ||
         (t.identificacion || "").toLowerCase().includes(texto) ||
         (t.categoria || "").toLowerCase().includes(texto) ||
         (t.especialidad || "").toLowerCase().includes(texto)
@@ -388,7 +386,8 @@
             <td class="px-4 py-3 text-gray-600">${escapeHtml(t.identificacion || "—")}</td>
             <td class="px-4 py-3"><div class="flex flex-wrap gap-1">${badges || `<span class="text-xs text-gray-400">Sin rol</span>`}</div></td>
             <td class="px-4 py-3 text-xs text-gray-600">
-              <div>${escapeHtml(t.telefono || "—")}</div>
+              ${t.contacto_nombre ? `<div class="font-semibold text-gray-800">${escapeHtml(t.contacto_nombre)}</div>` : ""}
+              <div>${escapeHtml(t.telefono || (t.contacto_nombre ? "" : "—"))}</div>
               <div class="text-gray-400">${escapeHtml(t.email || "")}</div>
             </td>
             <td class="px-4 py-3 text-xs text-gray-600">${detalles.join(" · ") || "—"}</td>
@@ -433,8 +432,14 @@
       return mostrarAviso("Tu rol no tiene permiso para registrar terceros.", "error");
     }
 
+    if (typeof validarFormularioContenedor === "function") {
+      const checkForm = validarFormularioContenedor(form);
+      if (!checkForm.ok) return;
+    }
+
     const nombre = document.getElementById("t-nombre").value.trim();
-    if (!nombre) return mostrarAviso("El nombre es obligatorio", "error");
+    if (!nombre) return mostrarAviso("La razón social es obligatoria", "error");
+    const contacto_nombre = document.getElementById("t-contacto-nombre")?.value.trim() || null;
 
     // Conservar flags existentes de tipos que el área actual no puede modificar
     const esClienteFinal = puedeRegistrarClientes ? chkCliente.checked : Boolean(existente?.es_cliente);
@@ -471,6 +476,7 @@
 
     const payload = {
       nombre,
+      contacto_nombre,
       identificacion: document.getElementById("t-identificacion").value.trim() || null,
       telefono: document.getElementById("t-telefono").value.trim() || null,
       email: document.getElementById("t-email").value.trim() || null,
@@ -492,15 +498,26 @@
       contratista_id: existente?.contratista_id || null,
     };
 
+    const esColumnaFaltante = (err) => {
+      const s = `${err?.code || ""} ${err?.message || ""} ${err?.details || ""}`.toLowerCase();
+      return s.includes("contacto_nombre") || s.includes("42703") || s.includes("pgrst204");
+    };
+    const quitarContacto = (obj) => {
+      const { contacto_nombre: _omit, ...resto } = obj;
+      return resto;
+    };
+
     try {
       // Sincronizar con tablas legacy solo cuando el área actual tiene permiso sobre esa tabla
       if (payload.es_cliente && puedeRegistrarClientes) {
-        const cliData = { nombre: payload.nombre, nit: payload.identificacion, notas: payload.notas };
+        const cliData = { nombre: payload.nombre, contacto_nombre: payload.contacto_nombre, nit: payload.identificacion, notas: payload.notas };
         if (payload.cliente_id) {
-          const { error } = await window.sb.from("clientes").update(cliData).eq("id", payload.cliente_id);
+          let { error } = await window.sb.from("clientes").update(cliData).eq("id", payload.cliente_id);
+          if (error && esColumnaFaltante(error)) ({ error } = await window.sb.from("clientes").update(quitarContacto(cliData)).eq("id", payload.cliente_id));
           if (error) throw error;
         } else {
-          const { data, error } = await window.sb.from("clientes").insert(cliData).select("id").single();
+          let { data, error } = await window.sb.from("clientes").insert(cliData).select("id").single();
+          if (error && esColumnaFaltante(error)) ({ data, error } = await window.sb.from("clientes").insert(quitarContacto(cliData)).select("id").single());
           if (error) throw error;
           payload.cliente_id = data.id;
         }
@@ -509,6 +526,7 @@
       if (payload.es_proveedor && puedeRegistrarProveedores) {
         const provData = {
           nombre: payload.nombre,
+          contacto_nombre: payload.contacto_nombre,
           nit: payload.identificacion,
           categoria: payload.categoria,
           notas: payload.notas,
@@ -518,10 +536,12 @@
           monto_minimo_retencion: payload.monto_minimo_retencion,
         };
         if (payload.proveedor_id) {
-          const { error } = await window.sb.from("proveedores").update(provData).eq("id", payload.proveedor_id);
+          let { error } = await window.sb.from("proveedores").update(provData).eq("id", payload.proveedor_id);
+          if (error && esColumnaFaltante(error)) ({ error } = await window.sb.from("proveedores").update(quitarContacto(provData)).eq("id", payload.proveedor_id));
           if (error) throw error;
         } else {
-          const { data, error } = await window.sb.from("proveedores").insert(provData).select("id").single();
+          let { data, error } = await window.sb.from("proveedores").insert(provData).select("id").single();
+          if (error && esColumnaFaltante(error)) ({ data, error } = await window.sb.from("proveedores").insert(quitarContacto(provData)).select("id").single());
           if (error) throw error;
           payload.proveedor_id = data.id;
         }
@@ -530,6 +550,7 @@
       if (payload.es_contratista && puedeRegistrarContratistas) {
         const contData = {
           nombre: payload.nombre,
+          contacto_nombre: payload.contacto_nombre,
           especialidad: payload.especialidad,
           identificacion: payload.identificacion,
           tipo_persona: payload.tipo_persona,
@@ -538,21 +559,25 @@
           email: payload.email,
         };
         if (payload.contratista_id) {
-          const { error } = await window.sb.from("contratistas").update(contData).eq("id", payload.contratista_id);
+          let { error } = await window.sb.from("contratistas").update(contData).eq("id", payload.contratista_id);
+          if (error && esColumnaFaltante(error)) ({ error } = await window.sb.from("contratistas").update(quitarContacto(contData)).eq("id", payload.contratista_id));
           if (error) throw error;
         } else {
-          const { data, error } = await window.sb.from("contratistas").insert(contData).select("id").single();
+          let { data, error } = await window.sb.from("contratistas").insert(contData).select("id").single();
+          if (error && esColumnaFaltante(error)) ({ data, error } = await window.sb.from("contratistas").insert(quitarContacto(contData)).select("id").single());
           if (error) throw error;
           payload.contratista_id = data.id;
         }
       }
 
       if (editandoId) {
-        const { error } = await window.sb.from("terceros").update(payload).eq("id", editandoId);
+        let { error } = await window.sb.from("terceros").update(payload).eq("id", editandoId);
+        if (error && esColumnaFaltante(error)) ({ error } = await window.sb.from("terceros").update(quitarContacto(payload)).eq("id", editandoId));
         if (error) throw error;
         mostrarAviso("Tercero actualizado", "exito");
       } else {
-        const { error } = await window.sb.from("terceros").insert(payload);
+        let { error } = await window.sb.from("terceros").insert(payload);
+        if (error && esColumnaFaltante(error)) ({ error } = await window.sb.from("terceros").insert(quitarContacto(payload)));
         if (error) throw error;
         mostrarAviso("Tercero creado", "exito");
       }
@@ -583,9 +608,10 @@
     const lista = filtrar();
     if (!lista.length) return mostrarAviso("No hay terceros para exportar", "error");
     if (typeof asegurarXLSX === "function") await asegurarXLSX();
-    const cols = ["Nombre", "NIT/ID", "Cliente", "Proveedor", "Contratista", "Teléfono", "Email", "Categoría", "Especialidad"];
+    const cols = ["Razón Social", "Nombre de Contacto", "NIT/ID", "Cliente", "Proveedor", "Contratista", "Teléfono", "Email", "Categoría", "Especialidad"];
     const filas = lista.map((t) => [
       t.nombre,
+      t.contacto_nombre || "",
       t.identificacion || "",
       t.es_cliente ? "Sí" : "No",
       t.es_proveedor ? "Sí" : "No",

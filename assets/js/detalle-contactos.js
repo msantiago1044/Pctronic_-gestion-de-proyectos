@@ -24,7 +24,7 @@
     },
   };
   const reglaPadre = PERMISOS_PADRE[cfg?.tablaPadre];
-  const puedeEscribir = reglaPadre ? reglaPadre.ok : true;
+  const puedeEscribir = rolInfo.puedeEditarTerceros !== false;
   const puedeEliminar = Boolean(rolInfo.puedeEliminar);
 
   const id = qs("id");
@@ -67,6 +67,8 @@
     padre = data;
     document.getElementById("detalle-nombre").textContent = padre.nombre;
     document.getElementById("campo-padre-nombre").value = padre.nombre || "";
+    const inpContactoPadre = document.getElementById("campo-padre-contacto-nombre");
+    if (inpContactoPadre) inpContactoPadre.value = padre.contacto_nombre || "";
     document.getElementById("campo-padre-nit").value = padre.nit || "";
     document.getElementById("campo-padre-notas").value = padre.notas || "";
     if (cfg.campoExtra) {
@@ -165,6 +167,8 @@
 
   document.getElementById("modal-contacto-guardar").addEventListener("click", async () => {
     if (!puedeEscribir) return mostrarAviso(reglaPadre?.msg || "Sin permisos de escritura.", "error");
+    const modalC = document.getElementById("modal-contacto");
+    if (typeof validarFormularioContenedor === "function" && modalC && !validarFormularioContenedor(modalC).ok) return;
     const nombre = document.getElementById("campo-contacto-nombre").value.trim();
     if (!nombre) return mostrarAviso("El nombre del contacto es obligatorio", "error");
     const payload = {
@@ -187,16 +191,26 @@
 
   document.getElementById("btn-guardar-padre").addEventListener("click", async () => {
     if (!puedeEscribir) return mostrarAviso(reglaPadre?.msg || "Sin permisos de escritura.", "error");
+    const seccion = document.querySelector("main section:first-of-type");
+    if (typeof validarFormularioContenedor === "function" && seccion && !validarFormularioContenedor(seccion).ok) return;
     const payload = {
       nombre: document.getElementById("campo-padre-nombre").value.trim(),
+      contacto_nombre: document.getElementById("campo-padre-contacto-nombre")?.value.trim() || null,
       nit: document.getElementById("campo-padre-nit").value.trim() || null,
       notas: document.getElementById("campo-padre-notas").value.trim() || null,
     };
-    if (!payload.nombre) return mostrarAviso("El nombre es obligatorio", "error");
+    if (!payload.nombre) return mostrarAviso("La razón social es obligatoria", "error");
     if (cfg.campoExtra) {
       payload[cfg.campoExtra.key] = document.getElementById(`campo-padre-${cfg.campoExtra.key}`).value.trim() || null;
     }
-    const { error } = await window.sb.from(cfg.tablaPadre).update(payload).eq("id", id);
+    let { error } = await window.sb.from(cfg.tablaPadre).update(payload).eq("id", id);
+    if (error && "contacto_nombre" in payload) {
+      const msg = `${error.code || ""} ${error.message || ""}`.toLowerCase();
+      if (msg.includes("contacto_nombre") || msg.includes("42703") || msg.includes("pgrst204")) {
+        const { contacto_nombre: _omit, ...payloadCompat } = payload;
+        ({ error } = await window.sb.from(cfg.tablaPadre).update(payloadCompat).eq("id", id));
+      }
+    }
     if (error) return manejarError(error, "No se pudo guardar");
     mostrarAviso("Datos guardados", "exito");
     cargarPadre();

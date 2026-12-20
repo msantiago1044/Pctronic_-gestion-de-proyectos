@@ -38,7 +38,26 @@
   .comite-border-navy { border-color: #0B2545; }
   .comite-border-cyan { border-color: #169AD6; }
   .comite-th-cyan { background-color: #169AD6 !important; color: #FFFFFF !important; }
+  .comite-th-navy { background-color: #0B2545 !important; color: #FFFFFF !important; }
+  .comite-tfoot-row { background-color: #DCEEF9; color: #0B2545; font-weight: 700; }
   .comite-td-cyan { color: #169AD6 !important; font-weight: 700; background-color: #F0F9FF; }
+  .comite-left-accent { border-left: 6px solid #169AD6; }
+  .comite-cover-bg { background: linear-gradient(135deg, #071931 0%, #0B2545 55%, #0E2F57 100%); color: #FFFFFF; }
+  .comite-funnel-tier {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    margin: 0 auto;
+    padding: 12px 18px;
+    transition: transform 0.15s ease;
+  }
+  .comite-funnel-1 { width: 100%; background-color: #C4DEF0; color: #0B2545; clip-path: polygon(0 0, 100% 0, 93% 100%, 7% 100%); }
+  .comite-funnel-2 { width: 86%; background-color: #77BFE2; color: #0B2545; clip-path: polygon(0 0, 100% 0, 92% 100%, 8% 100%); }
+  .comite-funnel-3 { width: 72%; background-color: #1496D4; color: #FFFFFF; clip-path: polygon(0 0, 100% 0, 90.5% 100%, 9.5% 100%); }
+  .comite-funnel-4 { width: 58%; background-color: #0E699A; color: #FFFFFF; clip-path: polygon(0 0, 100% 0, 88.5% 100%, 11.5% 100%); }
+  .comite-funnel-5 { width: 44%; background-color: #147942; color: #FFFFFF; clip-path: polygon(0 0, 100% 0, 86% 100%, 14% 100%); }
   .comite-strike { text-decoration: line-through; color: #94A3B8; }
   .comite-pill-critico { background-color: #DC2626; color: #FFFFFF; }
   .comite-pill-seguimiento { background-color: #D97706; color: #FFFFFF; }
@@ -135,10 +154,10 @@
           <span>Comité Proyectos</span>
           <span class="rounded-full comite-bg-cyan px-2 py-0.5 text-[10px] font-bold">11 slides</span>
         </button>
-        <button id="btn-modo-comite-comercial" type="button" class="inline-flex items-center gap-2 rounded-lg border border-indigo-600 bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-colors shadow-sm">
-          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">trending_up</span>
+        <button id="btn-modo-comite-comercial" type="button" class="inline-flex items-center gap-2 rounded-lg border border-sky-500 bg-[#0B2545] px-4 py-2 text-xs font-bold text-white hover:bg-[#133663] transition-colors shadow-sm">
+          <span class="material-symbols-outlined text-[18px] text-sky-400" aria-hidden="true">trending_up</span>
           <span>Comité Comercial</span>
-          <span class="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold">5 slides</span>
+          <span class="rounded-full bg-sky-500 px-2 py-0.5 text-[10px] font-bold text-white">10 slides</span>
         </button>
       </div>
     </div>

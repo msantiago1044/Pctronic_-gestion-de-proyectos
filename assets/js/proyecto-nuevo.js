@@ -154,9 +154,14 @@
   // --------------------------------------------------------------------
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (typeof validarFormularioContenedor === "function" && !validarFormularioContenedor(form).ok) return;
     const payload = PCT.leerFormInicio(form);
     if (!payload.nombre) return mostrarAviso("El nombre del proyecto es obligatorio.", "error");
     if (!payload.empresa_id) return mostrarAviso("Selecciona la empresa propia del proyecto.", "error");
+    if (typeof validarRangoFechas === "function") {
+      const chkFechas = validarRangoFechas(payload.fecha_inicio, payload.fecha_fin_estimada);
+      if (!chkFechas.ok) return mostrarAviso(chkFechas.error, "error");
+    }
 
     const btn = document.getElementById("btn-crear");
     btn.disabled = true;

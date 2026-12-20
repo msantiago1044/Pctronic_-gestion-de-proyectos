@@ -424,7 +424,7 @@
 
       <div>
         <label class="block font-medium text-gray-500 mb-1">Teléfono / WhatsApp</label>
-        <input id="drawer-telefono" type="tel" placeholder="Ej. 300 123 4567" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
+        <input id="drawer-telefono" type="tel" data-validar="telefono" inputmode="tel" placeholder="Ej. 300 123 4567" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
       </div>
 
       <div>
@@ -466,6 +466,32 @@
         <label class="block font-medium text-gray-500 mb-1">Fecha Estimada de Cierre</label>
         <input id="drawer-fecha" type="date"
           class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
+      </div>
+
+      <div>
+        <label for="drawer-ultima-visita" class="block font-medium text-gray-500 mb-1">Última Visita</label>
+        <input id="drawer-ultima-visita" type="date"
+          class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
+      </div>
+
+      <div>
+        <label for="drawer-forecast" class="block font-medium text-gray-500 mb-1">Estado en Comité / Forecast</label>
+        <select id="drawer-forecast" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary">
+          <option value="">Automático (según etapa)</option>
+          <option value="descubrimiento">Descubrimiento</option>
+          <option value="elaboracion">Propuesta en elaboración</option>
+          <option value="preforecast">Pre-forecast</option>
+          <option value="forecast">Forecast</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="drawer-tipo-cliente" class="block font-medium text-gray-500 mb-1">Tipo de Cliente</label>
+        <select id="drawer-tipo-cliente" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary">
+          <option value="">Automático (historial)</option>
+          <option value="nuevo">Cliente nuevo</option>
+          <option value="existente">Cliente existente</option>
+        </select>
       </div>
 
       <div>
@@ -676,7 +702,7 @@
         </div>
         <div>
           <label class="block font-medium text-gray-700 mb-1">Teléfono / WhatsApp</label>
-          <input id="crear-op-telefono" type="tel" placeholder="Ej. 300 123 4567"
+          <input id="crear-op-telefono" type="tel" data-validar="telefono" inputmode="tel" placeholder="Ej. 300 123 4567"
             class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
         </div>
       </div>
@@ -696,10 +722,30 @@
         </div>
       </div>
 
-      <div>
-        <label for="nuevo-fecha" class="block font-medium text-gray-700 mb-1">Fecha Estimada de Cierre</label>
-        <input id="nuevo-fecha" type="date"
-          class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label for="nuevo-fecha" class="block font-medium text-gray-700 mb-1">Fecha Estimada de Cierre</label>
+          <input id="nuevo-fecha" type="date"
+            class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
+        </div>
+        <div>
+          <label for="nuevo-forecast" class="block font-medium text-gray-700 mb-1">Estado en Comité / Forecast</label>
+          <select id="nuevo-forecast" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary">
+            <option value="">Automático</option>
+            <option value="descubrimiento">Descubrimiento</option>
+            <option value="elaboracion">Propuesta en elaboración</option>
+            <option value="preforecast">Pre-forecast</option>
+            <option value="forecast">Forecast</option>
+          </select>
+        </div>
+        <div>
+          <label for="nuevo-tipo-cliente" class="block font-medium text-gray-700 mb-1">Tipo de Cliente</label>
+          <select id="nuevo-tipo-cliente" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary">
+            <option value="">Automático</option>
+            <option value="nuevo">Cliente nuevo</option>
+            <option value="existente">Cliente existente</option>
+          </select>
+        </div>
       </div>
 
       <div class="flex justify-end gap-2 pt-3 border-t border-gray-100">

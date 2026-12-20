@@ -73,7 +73,7 @@
       <table class="w-full text-left text-sm">
         <thead class="bg-gray-50 text-xs uppercase text-gray-500">
           <tr>
-            <th class="px-4 py-3">Nombre / Razón social</th>
+            <th class="px-4 py-3">Razón social</th>
             <th class="px-4 py-3">NIT / ID</th>
             <th class="px-4 py-3">Roles</th>
             <th class="px-4 py-3">Contacto</th>
@@ -102,22 +102,26 @@
     <form id="form-tercero" class="space-y-4">
       <div class="grid gap-3 sm:grid-cols-2">
         <div>
-          <label class="mb-1 block text-xs font-semibold text-gray-700">Nombre / Razón social *</label>
-          <input id="t-nombre" type="text" required class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+          <label class="mb-1 block text-xs font-semibold text-gray-700">Razón social / Empresa *</label>
+          <input id="t-nombre" type="text" required placeholder="Ej. Seguridad Industrial S.A.S." class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-gray-700">Nombre del contacto</label>
+          <input id="t-contacto-nombre" type="text" placeholder="Ej. Carlos Mendoza" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
         </div>
         <div>
           <label class="mb-1 block text-xs font-semibold text-gray-700">NIT / Cédula</label>
-          <input id="t-identificacion" type="text" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+          <input id="t-identificacion" type="text" data-validar="nit" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
         </div>
         <div>
           <label class="mb-1 block text-xs font-semibold text-gray-700">Teléfono</label>
-          <input id="t-telefono" type="text" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+          <input id="t-telefono" type="tel" data-validar="telefono" inputmode="tel" placeholder="Ej. 300 123 4567" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
         </div>
         <div>
           <label class="mb-1 block text-xs font-semibold text-gray-700">Correo electrónico</label>
-          <input id="t-email" type="email" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+          <input id="t-email" type="email" data-validar="email" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
         </div>
-        <div class="sm:col-span-2">
+        <div>
           <label class="mb-1 block text-xs font-semibold text-gray-700">Dirección</label>
           <input id="t-direccion" type="text" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
         </div>
@@ -160,11 +164,11 @@
           </div>
           <div>
             <label class="mb-1 block text-xs font-medium text-gray-700">% Retención</label>
-            <input id="t-porcentaje-retencion" type="number" step="0.01" min="0" value="0" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+            <input id="t-porcentaje-retencion" type="number" step="0.01" min="0" max="100" data-validar="porcentaje" value="0" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
           </div>
           <div>
             <label class="mb-1 block text-xs font-medium text-gray-700">% ICA</label>
-            <input id="t-porcentaje-ica" type="number" step="0.01" min="0" value="0" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
+            <input id="t-porcentaje-ica" type="number" step="0.01" min="0" max="100" data-validar="porcentaje" value="0" class="block w-full rounded-lg border-gray-300 text-sm focus:border-primary focus:ring-primary" />
           </div>
           <div class="sm:col-span-2">
             <label for="t-monto-minimo" class="mb-1 block text-xs font-medium text-gray-700">Monto mínimo para aplicar retención ($ COP)</label>

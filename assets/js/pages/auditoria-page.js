@@ -2,15 +2,15 @@
 // TRAZABILIDAD / AUDITORÍA GLOBAL
 // Muestra creaciones, ediciones y eliminaciones registradas automáticamente
 // por `public.fn_auditar_cambio()` en `public.auditoria_cambios`.
-// Acceso: Super Usuario y Directivo.
+// Acceso: exclusivamente Super Usuario.
 // ============================================================================
 document.addEventListener("DOMContentLoaded", async () => {
   await window.pctronicReady;
 
-  if (!window.PCT_ROL_INFO?.puedeVerAuditoria) {
+  if (!window.PCT_ROL_INFO?.esSuperUsuario) {
     document.querySelector("main").innerHTML = `
       <div class="rounded-xl border border-gray-200 bg-white p-8 text-center text-gray-500">
-        Solo el Super Usuario y el Directivo pueden consultar la trazabilidad de cambios.
+        Solo el Super Usuario puede consultar la trazabilidad de cambios.
       </div>`;
     return;
   }

@@ -180,10 +180,13 @@
       }
     });
 
+    const coordFiltrados = typeof window.PCT_FILTRAR_PERFILES_POR_FUNCION === "function"
+      ? window.PCT_FILTRAR_PERFILES_POR_FUNCION(usuariosCache, "coordinador")
+      : usuariosCache;
     const opts = [
       `<option value="">Coordinador: Todos</option>`,
       `<option value="__sin_asignar__">Sin asignar</option>`,
-      ...usuariosCache.map(
+      ...coordFiltrados.map(
         (u) => `<option value="uid:${escapeHtml(u.id)}">${escapeHtml(u.nombre_completo || "Sin nombre")}</option>`
       ),
       ...[...nombresLegacy]
@@ -309,17 +312,20 @@
         </span>`;
     }
 
+    const coordOpciones = typeof window.PCT_FILTRAR_PERFILES_POR_FUNCION === "function"
+      ? window.PCT_FILTRAR_PERFILES_POR_FUNCION(usuariosCache, "coordinador", idActual)
+      : usuariosCache;
     const tieneLegacy = !idActual && Boolean(nombreActual);
     const opciones = [
       `<option value="">Sin asignar</option>`,
       ...(tieneLegacy
         ? [`<option value="__legacy__" selected>${escapeHtml(nombreActual)} (texto)</option>`]
         : []),
-      ...usuariosCache.map(
+      ...coordOpciones.map(
         (u) =>
           `<option value="${escapeHtml(u.id)}" ${idActual === u.id ? "selected" : ""}>${escapeHtml(
             u.nombre_completo || "Sin nombre"
-          )}</option>`
+          )}${u._fueraDeRol ? " (rol anterior)" : ""}</option>`
       ),
     ].join("");
 

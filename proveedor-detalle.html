@@ -52,13 +52,18 @@
       <h2 class="mb-4 text-base font-bold text-gray-900">Datos del proveedor</h2>
       <div class="grid gap-4 sm:grid-cols-3">
         <div>
-          <label class="mb-1 block text-sm font-medium text-gray-700">Nombre / Razón social *</label>
+          <label class="mb-1 block text-sm font-medium text-gray-700">Razón social / Empresa *</label>
           <input id="campo-padre-nombre" type="text"
             class="block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary focus:ring-primary sm:text-sm" />
         </div>
         <div>
+          <label class="mb-1 block text-sm font-medium text-gray-700">Nombre del contacto</label>
+          <input id="campo-padre-contacto-nombre" type="text"
+            class="block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary focus:ring-primary sm:text-sm" />
+        </div>
+        <div>
           <label class="mb-1 block text-sm font-medium text-gray-700">NIT</label>
-          <input id="campo-padre-nit" type="text"
+          <input id="campo-padre-nit" type="text" data-validar="nit"
             class="block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary focus:ring-primary sm:text-sm" />
         </div>
         <div>
@@ -126,12 +131,12 @@
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-gray-700">Teléfono</label>
-        <input id="campo-contacto-telefono" type="tel"
+        <input id="campo-contacto-telefono" type="tel" data-validar="telefono" inputmode="tel"
           class="block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary focus:ring-primary sm:text-sm" />
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium text-gray-700">Correo</label>
-        <input id="campo-contacto-email" type="email"
+        <input id="campo-contacto-email" type="email" data-validar="email"
           class="block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary focus:ring-primary sm:text-sm" />
       </div>
     </div>

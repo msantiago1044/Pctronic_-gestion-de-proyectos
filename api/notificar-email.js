@@ -98,16 +98,46 @@ async function leerPerfilesSupabase({ supabaseUrl, supabaseAnonKey, jwt }) {
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   const authKey = serviceKey || jwt;
   const apiKey = serviceKey || supabaseAnonKey;
-  const resp = await fetch(`${supabaseUrl}/rest/v1/profiles?select=id,nombre_completo,rol,email`, {
+  let resp = await fetch(`${supabaseUrl}/rest/v1/profiles?select=id,nombre_completo,rol,email`, {
     method: "GET",
     headers: {
       apikey: apiKey,
       Authorization: `Bearer ${authKey}`,
     },
   });
+  if (!resp.ok) {
+    // Respaldo si la columna `email` aún no ha sido migrada en `profiles`
+    resp = await fetch(`${supabaseUrl}/rest/v1/profiles?select=id,nombre_completo,rol`, {
+      method: "GET",
+      headers: {
+        apikey: apiKey,
+        Authorization: `Bearer ${authKey}`,
+      },
+    });
+  }
   if (!resp.ok) return [];
   const rows = await resp.json();
   return Array.isArray(rows) ? rows : [];
+}
+
+async function resolverEmailAuthAdmin(supabaseUrl, userId) {
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!serviceKey || !userId) return null;
+  try {
+    const resp = await fetch(`${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+      method: "GET",
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const email = String(data?.email || "").trim();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 async function leerBodyJson(req) {
@@ -261,19 +291,35 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    if (usuarioDestino && emails.size === 0) {
+      const emailAdmin = await resolverEmailAuthAdmin(sesion.supabaseUrl, usuarioDestino);
+      if (emailAdmin) emails.add(emailAdmin);
+    }
+
     const listaDestinatarios = Array.from(emails);
     if (!listaDestinatarios.length) {
-      return json(res, 200, { ok: true, configured: true, sent: 0 });
+      return json(res, 200, {
+        ok: true,
+        configured: true,
+        sent: 0,
+        reason: "No se encontraron correos válidos para los destinatarios (verifica profiles.email en Supabase).",
+      });
     }
 
     const urlCompleta = construirUrlCompleta(req, body.url);
-    const info = await transporter.sendMail({
+    const mailOptions = {
       from: smtp.from,
-      bcc: listaDestinatarios,
       subject: `[Pctronic] ${titulo}`,
       text: `${titulo}\n\n${mensaje}${urlCompleta ? `\n\nAbrir: ${urlCompleta}` : ""}`,
       html: construirHtmlCorreo({ titulo, mensaje, urlCompleta }),
-    });
+    };
+    if (listaDestinatarios.length === 1) {
+      mailOptions.to = listaDestinatarios[0];
+    } else {
+      mailOptions.to = smtp.from;
+      mailOptions.bcc = listaDestinatarios;
+    }
+    const info = await transporter.sendMail(mailOptions);
 
     return json(res, 200, {
       ok: true,

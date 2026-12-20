@@ -89,7 +89,7 @@
           .order("created_at", { ascending: false }),
         window.sb.from("clientes").select("id, nombre").order("nombre"),
         window.sb.from("empresas").select("id, nombre").order("nombre"),
-        window.sb.from("profiles").select("id, nombre_completo").order("nombre_completo"),
+        window.sb.from("profiles").select("id, nombre_completo, rol").order("nombre_completo"),
         cargarOportunidadesVinculadasSeguras(),
       ]);
 
@@ -126,10 +126,20 @@
     }
   }
 
+  function construirOptsPerfiles(funcion, incluirIdActual = null) {
+    const lista = typeof window.PCT_FILTRAR_PERFILES_POR_FUNCION === "function"
+      ? window.PCT_FILTRAR_PERFILES_POR_FUNCION(perfiles, funcion, incluirIdActual)
+      : perfiles;
+    return lista
+      .map((p) => `<option value="${p.id}">${escapeHtml(p.nombre_completo || "Usuario")}${p._fueraDeRol ? " (rol anterior)" : ""}</option>`)
+      .join("");
+  }
+
   function poblarSelects() {
     const optsCli = clientes.map((c) => `<option value="${c.id}">${escapeHtml(c.nombre)}</option>`).join("");
     const optsEmp = empresas.map((e) => `<option value="${e.id}">${escapeHtml(e.nombre)}</option>`).join("");
-    const optsProf = perfiles.map((p) => `<option value="${p.id}">${escapeHtml(p.nombre_completo || "Usuario")}</option>`).join("");
+    const optsPreventa = construirOptsPerfiles("preventa");
+    const optsComercial = construirOptsPerfiles("comercial");
 
     ["drawer-cliente", "nuevo-cliente", "puente-cliente"].forEach((id) => {
       const el = document.getElementById(id);
@@ -141,12 +151,12 @@
     });
     ["drawer-responsable", "nuevo-responsable"].forEach((id) => {
       const el = document.getElementById(id);
-      if (el) el.innerHTML = `<option value="">Sin asignar</option>${optsProf}`;
+      if (el) el.innerHTML = `<option value="">Sin asignar</option>${optsPreventa}`;
     });
     const elComDest = document.getElementById("drawer-comercial-destino");
-    if (elComDest) elComDest.innerHTML = `<option value="">Selecciona comercial...</option>${optsProf}`;
+    if (elComDest) elComDest.innerHTML = `<option value="">Selecciona comercial...</option>${optsComercial}`;
     const selFiltroResp = document.getElementById("filtro-responsable");
-    if (selFiltroResp) selFiltroResp.innerHTML = `<option value="">Responsable: Todos</option>${optsProf}`;
+    if (selFiltroResp) selFiltroResp.innerHTML = `<option value="">Responsable: Todos</option>${optsPreventa}`;
   }
 
   function actualizarKPIs() {
@@ -675,6 +685,7 @@
     if (!selComercial || !btnEnviar) return;
 
     const comercialId = obtenerComercialSugerido(o);
+    selComercial.innerHTML = `<option value="">Selecciona comercial...</option>${construirOptsPerfiles("comercial", comercialId)}`;
     selComercial.value = comercialId || "";
 
     const estadoNorm = normalizarEstadoOferta(o?.estado);
@@ -710,7 +721,11 @@
 
     document.getElementById("drawer-titulo").value = o.titulo || "";
     document.getElementById("drawer-estado").value = normalizarEstadoOferta(o.estado);
-    document.getElementById("drawer-responsable").value = o.responsable_id || "";
+    const selRespDrawer = document.getElementById("drawer-responsable");
+    if (selRespDrawer) {
+      selRespDrawer.innerHTML = `<option value="">Sin asignar</option>${construirOptsPerfiles("preventa", o.responsable_id)}`;
+      selRespDrawer.value = o.responsable_id || "";
+    }
     document.getElementById("drawer-cliente").value = o.cliente_id || "";
     document.getElementById("drawer-empresa").value = o.empresa_id || "";
     document.getElementById("drawer-prioridad").value = o.prioridad || "media";
@@ -977,6 +992,11 @@
 
     const trmRaw = document.getElementById("oferta-trm")?.value.trim() || "";
     const trmVal = trmRaw === "" ? null : Number(trmRaw);
+    if (trmRaw !== "" && (!Number.isFinite(trmVal) || trmVal < 0)) {
+      return mostrarAviso("La TRM debe ser un número mayor o igual a 0.", "error");
+    }
+    const prevRespId = ofertaActual.responsable_id || null;
+    const nuevoRespId = document.getElementById("drawer-responsable").value || null;
     const conArchivo = tieneArchivoOferta(ofertaActual);
     let valorFinal = valorMoneda(document.getElementById("drawer-valor"));
     if (conArchivo) {
@@ -988,7 +1008,7 @@
 
     const payloadBase = {
       titulo,
-      responsable_id: document.getElementById("drawer-responsable").value || null,
+      responsable_id: nuevoRespId,
       cliente_id: document.getElementById("drawer-cliente").value || null,
       empresa_id: document.getElementById("drawer-empresa").value || null,
       prioridad: document.getElementById("drawer-prioridad").value,
@@ -1020,6 +1040,16 @@
             .update({ valor_estimado: valorFinal, updated_at: new Date().toISOString() })
             .eq("id", opId);
         } catch (errSync) { /* no bloqueante */ }
+      }
+
+      if (nuevoRespId && nuevoRespId !== prevRespId && nuevoRespId !== usuarioActualId && typeof window.PCT_NOTIFICAR === "function") {
+        await window.PCT_NOTIFICAR({
+          tipo: "oferta",
+          titulo: "Oferta Pre-venta asignada",
+          mensaje: `Se te asignó la oferta "${titulo}".`,
+          url: `ofertas.html?id=${encodeURIComponent(ofertaActual.id)}`,
+          usuario_destino: nuevoRespId,
+        });
       }
 
       mostrarAviso("Oferta actualizada.", "exito");
@@ -1998,7 +2028,10 @@
       if (!ofertaActual) return;
       const nom = document.getElementById("nuevo-adj-nombre").value.trim();
       const url = document.getElementById("nuevo-adj-url").value.trim();
-      if (!nom || !/^https?:\/\/.+/i.test(url)) {
+      const urlValida = typeof validarUrlHttp === "function"
+        ? validarUrlHttp(url, { obligatorio: true }).ok
+        : /^https?:\/\/.+/i.test(url);
+      if (!nom || !urlValida) {
         return mostrarAviso("Ingresa un nombre y una URL válida (http:// o https://)", "error");
       }
       ofertaActual.adjuntos = Array.isArray(ofertaActual.adjuntos) ? ofertaActual.adjuntos : [];
@@ -2089,6 +2122,15 @@
           .select()
           .single();
         if (error) throw error;
+        if (data?.id && respId && respId !== usuarioActualId && typeof window.PCT_NOTIFICAR === "function") {
+          await window.PCT_NOTIFICAR({
+            tipo: "oferta",
+            titulo: "Nueva oferta Pre-venta asignada",
+            mensaje: `Se te asignó la oferta "${titulo}".`,
+            url: `ofertas.html?id=${encodeURIComponent(data.id)}`,
+            usuario_destino: respId,
+          });
+        }
         modalNuevo.classList.add("hidden");
         mostrarAviso("Oferta creada.", "exito");
         await cargarDatos();
@@ -2102,6 +2144,6 @@
   bindEventos();
   await cargarDatos();
 
-  const ofertaIdParam = qs("id");
+  const ofertaIdParam = qs("id") || qs("oferta");
   if (ofertaIdParam) abrirDrawer(ofertaIdParam);
 })();

@@ -461,6 +461,519 @@ async function abrirVisorPdfStorage({ path, nombre = "Oferta.pdf", bucket = "doc
   }
 }
 
+// ============================================================================
+// Validaciones y sanitización global de campos (teléfono, email, NIT, %, etc.)
+// ============================================================================
+function sanitizarTelefono(valor) {
+  return String(valor ?? "").replace(/[^0-9+\-\s()]/g, "");
+}
+
+function validarTelefono(valor, { obligatorio = false } = {}) {
+  const s = String(valor ?? "").trim();
+  if (!s) return obligatorio ? { ok: false, error: "El teléfono es obligatorio." } : { ok: true, error: null };
+  if (/[a-zA-ZáéíóúÁÉÍÓÚñÑ]/.test(s) || /[^0-9+\-\s()]/.test(s)) {
+    return { ok: false, error: "El teléfono no puede contener letras ni símbolos inválidos." };
+  }
+  const digitos = s.replace(/\D/g, "");
+  if (digitos.length < 7 || digitos.length > 15) {
+    return { ok: false, error: "El teléfono debe tener entre 7 y 15 dígitos." };
+  }
+  return { ok: true, error: null };
+}
+
+function validarEmail(valor, { obligatorio = false } = {}) {
+  const s = String(valor ?? "").trim();
+  if (!s) return obligatorio ? { ok: false, error: "El correo electrónico es obligatorio." } : { ok: true, error: null };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s)) {
+    return { ok: false, error: "Ingresa un correo electrónico válido (ej. nombre@empresa.com)." };
+  }
+  return { ok: true, error: null };
+}
+
+function sanitizarNit(valor) {
+  return String(valor ?? "").replace(/[^0-9.\-]/g, "");
+}
+
+function validarNit(valor, { obligatorio = false } = {}) {
+  const s = String(valor ?? "").trim();
+  if (!s) return obligatorio ? { ok: false, error: "El NIT / identificación es obligatorio." } : { ok: true, error: null };
+  if (/[^0-9.\-]/.test(s)) {
+    return { ok: false, error: "El NIT / identificación solo permite números, puntos y guión." };
+  }
+  const digitos = s.replace(/\D/g, "");
+  if (s.length < 5 || s.length > 20 || digitos.length < 5) {
+    return { ok: false, error: "El NIT / identificación debe tener entre 5 y 20 caracteres numéricos." };
+  }
+  return { ok: true, error: null };
+}
+
+function validarPorcentaje(valor, { min = 0, max = 100, obligatorio = false } = {}) {
+  const s = String(valor ?? "").trim();
+  if (!s) return obligatorio ? { ok: false, error: "El porcentaje es obligatorio." } : { ok: true, error: null };
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < min || n > max) {
+    return { ok: false, error: `Ingresa un porcentaje válido entre ${min} y ${max}.` };
+  }
+  return { ok: true, error: null };
+}
+
+function validarNumeroNoNegativo(valor, { obligatorio = false } = {}) {
+  const s = String(valor ?? "").trim();
+  if (!s) return obligatorio ? { ok: false, error: "Este campo numérico es obligatorio." } : { ok: true, error: null };
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0) {
+    return { ok: false, error: "Ingresa un número mayor o igual a 0." };
+  }
+  return { ok: true, error: null };
+}
+
+function validarRangoFechas(inicio, fin) {
+  const a = String(inicio ?? "").trim();
+  const b = String(fin ?? "").trim();
+  if (!a || !b) return { ok: true, error: null };
+  if (b < a) {
+    return { ok: false, error: "La fecha final no puede ser anterior a la fecha inicial." };
+  }
+  return { ok: true, error: null };
+}
+
+function validarUrlHttp(valor, { obligatorio = false } = {}) {
+  const s = String(valor ?? "").trim();
+  if (!s) return obligatorio ? { ok: false, error: "La URL es obligatoria." } : { ok: true, error: null };
+  const segura = urlSegura(s);
+  if (!segura || !/^https?:\/\//i.test(segura)) {
+    return { ok: false, error: "Ingresa una URL válida que comience por http:// o https://." };
+  }
+  return { ok: true, error: null };
+}
+
+function _mostrarErrorCampo(el, mensaje) {
+  if (typeof document === "undefined" || !el || !el.parentElement) return;
+  const existente = el.parentElement.querySelector(`[data-val-error-for="${el.id || el.name || "campo"}"]`);
+  if (!mensaje) {
+    el.classList.remove("border-red-500", "focus:border-red-500", "focus:ring-red-500");
+    if (existente) existente.remove();
+    return;
+  }
+  el.classList.add("border-red-500", "focus:border-red-500", "focus:ring-red-500");
+  if (existente) {
+    existente.textContent = mensaje;
+  } else {
+    const p = document.createElement("p");
+    p.dataset.valErrorFor = el.id || el.name || "campo";
+    p.dataset.valError = "1";
+    p.className = "mt-1 text-[11px] font-medium text-red-600";
+    p.textContent = mensaje;
+    el.parentElement.appendChild(p);
+  }
+}
+
+function _detectarTipoValidacionCampo(el) {
+  if (!el || el.tagName !== "INPUT") return null;
+  const dv = (el.dataset?.validar || "").toLowerCase();
+  if (dv) return dv;
+  const type = (el.getAttribute("type") || "").toLowerCase();
+  const id = (el.id || "").toLowerCase();
+  const name = (el.getAttribute("name") || "").toLowerCase();
+  if (type === "tel" || id.includes("telefono") || name.includes("telefono")) return "telefono";
+  if (type === "email") return "email";
+  if (id.includes("identificacion") || id.includes("-nit") || id.endsWith("_nit") || name === "nit") return "nit";
+  if (type === "number" && el.getAttribute("min") === "0") return "no_negativo";
+  return null;
+}
+
+function _validarCampoUnico(el) {
+  const tipo = _detectarTipoValidacionCampo(el);
+  if (!tipo || el.disabled) return { ok: true, error: null };
+  const obligatorio = Boolean(el.required);
+  const val = el.value;
+  if (tipo === "telefono") return validarTelefono(val, { obligatorio });
+  if (tipo === "email") return validarEmail(val, { obligatorio });
+  if (tipo === "nit") return validarNit(val, { obligatorio });
+  if (tipo === "porcentaje") {
+    const min = el.getAttribute("min") !== null && el.getAttribute("min") !== "" ? Number(el.getAttribute("min")) : 0;
+    const max = el.getAttribute("max") !== null && el.getAttribute("max") !== "" ? Number(el.getAttribute("max")) : 100;
+    return validarPorcentaje(val, { min, max, obligatorio });
+  }
+  if (tipo === "no_negativo") return validarNumeroNoNegativo(val, { obligatorio });
+  if (tipo === "url") return validarUrlHttp(val, { obligatorio });
+  return { ok: true, error: null };
+}
+
+function activarValidacionesCampos(contenedor) {
+  if (typeof document === "undefined") return;
+  const root = contenedor || document;
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  root.querySelectorAll("input").forEach((el) => {
+    if (el.dataset?.valBound) return;
+    const tipo = _detectarTipoValidacionCampo(el);
+    if (!tipo) return;
+    el.dataset.valBound = tipo;
+
+    if (tipo === "telefono") {
+      if (!el.getAttribute("inputmode")) el.setAttribute("inputmode", "tel");
+      el.addEventListener("input", () => {
+        const limpio = sanitizarTelefono(el.value);
+        if (limpio !== el.value) el.value = limpio;
+        if (el.parentElement?.querySelector(`[data-val-error-for="${el.id || el.name || "campo"}"]`)) {
+          _mostrarErrorCampo(el, _validarCampoUnico(el).error);
+        }
+      });
+    } else if (tipo === "nit") {
+      el.addEventListener("input", () => {
+        const limpio = sanitizarNit(el.value);
+        if (limpio !== el.value) el.value = limpio;
+        if (el.parentElement?.querySelector(`[data-val-error-for="${el.id || el.name || "campo"}"]`)) {
+          _mostrarErrorCampo(el, _validarCampoUnico(el).error);
+        }
+      });
+    } else if (tipo === "porcentaje" || tipo === "no_negativo") {
+      el.addEventListener("keydown", (ev) => {
+        if (["e", "E", "+", "-"].includes(ev.key)) ev.preventDefault();
+      });
+    }
+
+    el.addEventListener("blur", () => {
+      const res = _validarCampoUnico(el);
+      _mostrarErrorCampo(el, res.ok ? null : res.error);
+    });
+  });
+}
+
+function validarFormularioContenedor(contenedor) {
+  if (typeof document === "undefined" || !contenedor) return { ok: true, primerError: null, primerCampo: null };
+  let primerError = null;
+  let primerCampo = null;
+  contenedor.querySelectorAll("input").forEach((el) => {
+    if (el.disabled || el.offsetParent === null) return;
+    const res = _validarCampoUnico(el);
+    _mostrarErrorCampo(el, res.ok ? null : res.error);
+    if (!res.ok && !primerError) {
+      primerError = res.error;
+      primerCampo = el;
+    }
+  });
+  if (primerError) {
+    if (primerCampo && typeof primerCampo.focus === "function") primerCampo.focus();
+    if (typeof mostrarAviso === "function") mostrarAviso(primerError, "error");
+    return { ok: false, primerError, primerCampo };
+  }
+  return { ok: true, primerError: null, primerCampo: null };
+}
+
+// ============================================================================
+// Analítica Comercial unificada (Comité Comercial 10 slides + CRM)
+// ============================================================================
+const MESES_CORTOS_ES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const MESES_LARGOS_ES = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+];
+
+function formatoMillonesCOP(valor, { ceroTexto = "$0" } = {}) {
+  const n = Number(valor || 0);
+  if (!Number.isFinite(n) || n <= 0) return ceroTexto;
+  const millones = n / 1000000;
+  const redondeado = millones.toFixed(1).replace(".", ",");
+  return `$${redondeado} M`;
+}
+
+function formatoDiaMesCorto(fechaStr) {
+  if (!fechaStr) return "—";
+  const s = String(fechaStr).trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) {
+    const mesIdx = Number(m[2]) - 1;
+    const dia = Number(m[3]);
+    if (mesIdx >= 0 && mesIdx < 12 && dia >= 1 && dia <= 31) {
+      return `${dia} ${MESES_CORTOS_ES[mesIdx]}`;
+    }
+  }
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return "—";
+  return `${d.getDate()} ${MESES_CORTOS_ES[d.getMonth()]}`;
+}
+
+function calcularMetricasComerciales({
+  oportunidades = [],
+  ofertas = [],
+  proyectos = [],
+  actividades = [],
+  ahora = new Date(),
+} = {}) {
+  const ops = Array.isArray(oportunidades) ? oportunidades : [];
+  const ofs = Array.isArray(ofertas) ? ofertas : [];
+  const proys = Array.isArray(proyectos) ? proyectos : [];
+  const acts = Array.isArray(actividades) ? actividades : [];
+
+  const ofertasPorId = new Map();
+  const ofertasPorOpId = new Map();
+  ofs.forEach((of) => {
+    if (!of) return;
+    if (of.id) ofertasPorId.set(of.id, of);
+    if (of.oportunidad_id) ofertasPorOpId.set(of.oportunidad_id, of);
+  });
+
+  // Última visita / actividad por oportunidad
+  const ultimaVisitaActMap = new Map();
+  const ultimaCualquierActMap = new Map();
+  acts.forEach((a) => {
+    if (!a || !a.oportunidad_id || !a.created_at) return;
+    const f = String(a.created_at).slice(0, 10);
+    const prevAny = ultimaCualquierActMap.get(a.oportunidad_id);
+    if (!prevAny || f > prevAny) ultimaCualquierActMap.set(a.oportunidad_id, f);
+    if (String(a.tipo || "").toLowerCase() === "visita") {
+      const prevVis = ultimaVisitaActMap.get(a.oportunidad_id);
+      if (!prevVis || f > prevVis) ultimaVisitaActMap.set(a.oportunidad_id, f);
+    }
+  });
+
+  // Conjunto de clientes existentes (con proyectos o con alguna oportunidad ganada)
+  const clientesConProyecto = new Set(proys.map((p) => p?.cliente_id).filter(Boolean));
+  const ganadasPorCliente = new Map();
+  ops.forEach((op) => {
+    if (op?.etapa === "ganada" && op?.cliente_id) {
+      ganadasPorCliente.set(op.cliente_id, (ganadasPorCliente.get(op.cliente_id) || 0) + 1);
+    }
+  });
+
+  const clasificarEstado = (op, oferta) => {
+    if (op.etapa === "ganada") return "ganada";
+    if (op.etapa === "perdida" || op.etapa === "descartada") return "perdida";
+    const expl = String(op.clasificacion_forecast || "").toLowerCase();
+    if (["descubrimiento", "elaboracion", "preforecast", "forecast"].includes(expl)) return expl;
+    if (op.etapa === "por_revisar" || op.etapa === "prospecto") return "descubrimiento";
+    if (op.etapa === "visita") return "elaboracion";
+    if (op.etapa === "cotizacion") {
+      const estOf = String(oferta?.estado || "").toLowerCase();
+      if (estOf === "levantamiento" || estOf === "en_proceso") return "elaboracion";
+      return "preforecast";
+    }
+    if (op.etapa === "negociacion") return "forecast";
+    return "descubrimiento";
+  };
+
+  const LABEL_ESTADO = {
+    descubrimiento: "Descubrimiento",
+    elaboracion: "Propuesta en elaboración",
+    preforecast: "Pre-forecast",
+    forecast: "Forecast",
+    ganada: "Ganada",
+    perdida: "Perdida",
+  };
+  const LABEL_ESTADO_CORTO = {
+    descubrimiento: "descubrimiento",
+    elaboracion: "propuesta en elaboración",
+    preforecast: "pre-forecast",
+    forecast: "forecast",
+    ganada: "ganada",
+    perdida: "perdida",
+  };
+
+  const enriquecidas = ops.map((op) => {
+    const oferta =
+      (op.oferta_preventa_id && ofertasPorId.get(op.oferta_preventa_id)) ||
+      ofertasPorOpId.get(op.id) ||
+      op._oferta ||
+      null;
+    const valsOf =
+      oferta && typeof obtenerValoresOferta === "function"
+        ? obtenerValoresOferta(oferta)
+        : { antesImpuestos: 0, conImpuestos: 0, definido: false };
+    const esEnviadaOf = oferta && ["enviado_comercial", "enviado_cliente", "ganada"].includes(oferta.estado);
+    let valor = Number(op.valor_estimado || 0);
+    if (esEnviadaOf && (valsOf.antesImpuestos > 0 || valsOf.conImpuestos > 0) && valor <= 0) {
+      valor = valsOf.antesImpuestos || valsOf.conImpuestos;
+    } else if (esEnviadaOf && (valsOf.antesImpuestos > 0 || valsOf.conImpuestos > 0)) {
+      valor = valsOf.antesImpuestos || valsOf.conImpuestos;
+    }
+    const estadoFunnel = clasificarEstado(op, oferta);
+
+    let tipoCliente = String(op.tipo_cliente_oportunidad || "").toLowerCase();
+    if (tipoCliente !== "nuevo" && tipoCliente !== "existente") {
+      const cliId = op.cliente_id;
+      const tieneProy = cliId && clientesConProyecto.has(cliId);
+      const otrasGanadas = cliId && (ganadasPorCliente.get(cliId) || 0) > (op.etapa === "ganada" ? 1 : 0);
+      tipoCliente = tieneProy || otrasGanadas ? "existente" : "nuevo";
+    }
+
+    const clienteNombre = op.clientes?.nombre || op.cliente_nombre || "Sin cliente";
+    const comercialNombre = op.profiles?.nombre_completo || op.responsable_nombre || "Sin asignar";
+    const fechaUltVisita =
+      op.fecha_ultima_visita ||
+      ultimaVisitaActMap.get(op.id) ||
+      ultimaCualquierActMap.get(op.id) ||
+      null;
+    const fechaCierre = op.fecha_cierre_estimada || null;
+
+    return {
+      ...op,
+      _oferta: oferta,
+      _valor: Number.isFinite(valor) ? valor : 0,
+      _estadoFunnel: estadoFunnel,
+      _estadoLabel: LABEL_ESTADO[estadoFunnel] || estadoFunnel,
+      _estadoCorto: LABEL_ESTADO_CORTO[estadoFunnel] || estadoFunnel,
+      _tipoCliente: tipoCliente,
+      _tipoClienteLabel: tipoCliente === "existente" ? "Existente" : "Nuevo",
+      _clienteNombre: clienteNombre,
+      _comercialNombre: comercialNombre,
+      _fechaUltVisita: fechaUltVisita,
+      _ultVisitaCorta: formatoDiaMesCorto(fechaUltVisita),
+      _fechaCierre: fechaCierre,
+      _cierreCorto: formatoDiaMesCorto(fechaCierre),
+      _tieneValor: valor > 0,
+    };
+  });
+
+  const porValorDesc = (a, b) => (b._valor - a._valor) || String(a._clienteNombre).localeCompare(String(b._clienteNombre), "es");
+
+  const descubrimiento = enriquecidas.filter((o) => o._estadoFunnel === "descubrimiento").sort(porValorDesc);
+  const elaboracion = enriquecidas.filter((o) => o._estadoFunnel === "elaboracion").sort(porValorDesc);
+  const preforecast = enriquecidas.filter((o) => o._estadoFunnel === "preforecast").sort(porValorDesc);
+  const forecast = enriquecidas.filter((o) => o._estadoFunnel === "forecast").sort(porValorDesc);
+  const ganadas = enriquecidas.filter((o) => o._estadoFunnel === "ganada").sort(porValorDesc);
+  const perdidas = enriquecidas.filter((o) => o._estadoFunnel === "perdida").sort(porValorDesc);
+
+  const avanzadas = [...forecast, ...preforecast].sort((a, b) => {
+    if (b._valor !== a._valor) return b._valor - a._valor;
+    if (a._estadoFunnel === b._estadoFunnel) return 0;
+    return a._estadoFunnel === "forecast" ? -1 : 1;
+  });
+  const activas = [...descubrimiento, ...elaboracion, ...preforecast, ...forecast];
+
+  const sumVal = (arr) => arr.reduce((s, o) => s + (o._valor || 0), 0);
+
+  const valorActivo = sumVal(activas);
+  const valorDescubrimiento = sumVal(descubrimiento);
+  const valorElaboracion = sumVal(elaboracion);
+  const valorPreforecast = sumVal(preforecast);
+  const valorForecast = sumVal(forecast);
+  const valorAvanzadas = valorPreforecast + valorForecast;
+  const valorGanadas = sumVal(ganadas);
+  const valorPerdidas = sumVal(perdidas);
+  const activasConValor = activas.filter((o) => o._tieneValor).length;
+
+  const definidas = ganadas.length + perdidas.length;
+  const tasaCierrePct = definidas > 0 ? Math.round((ganadas.length / definidas) * 100) : 0;
+  const valorDefinidas = valorGanadas + valorPerdidas;
+  const tasaCierreValorPct = valorDefinidas > 0 ? Math.round((valorGanadas / valorDefinidas) * 100) : 0;
+
+  const nuevosOps = enriquecidas.filter((o) => o._tipoCliente === "nuevo");
+  const existentesOps = enriquecidas.filter((o) => o._tipoCliente === "existente");
+  const sinValorFueraDescubrimiento = [...elaboracion, ...preforecast, ...forecast].filter((o) => !o._tieneValor).length;
+
+  // Ventana móvil de 3 meses: M0 (actual), M+1, M+2 (incluye activas y ganadas con fecha de cierre)
+  const fechaRef = ahora instanceof Date && !isNaN(ahora.getTime()) ? ahora : new Date();
+  const meses3 = [0, 1, 2].map((offset) => {
+    const d = new Date(fechaRef.getFullYear(), fechaRef.getMonth() + offset, 1);
+    const y = d.getFullYear();
+    const m = d.getMonth();
+    const key = `${y}-${String(m + 1).padStart(2, "0")}`;
+    const mesNombre = MESES_LARGOS_ES[m];
+    const mesCorto = MESES_CORTOS_ES[m];
+    const items = enriquecidas
+      .filter((o) => o._estadoFunnel !== "perdida" && o._fechaCierre && String(o._fechaCierre).slice(0, 7) === key)
+      .sort(porValorDesc);
+    const itemsGanados = items.filter((o) => o._estadoFunnel === "ganada");
+    const itemsAbiertos = items.filter((o) => o._estadoFunnel !== "ganada");
+    return {
+      key,
+      mesNombre,
+      mesCorto,
+      totalValor: sumVal(items),
+      totalCount: items.length,
+      ganadasCount: itemsGanados.length,
+      ganadasValor: sumVal(itemsGanados),
+      ganadasClientes: itemsGanados.map((x) => x._clienteNombre),
+      abiertasCount: itemsAbiertos.length,
+      abiertasValor: sumVal(itemsAbiertos),
+      items,
+    };
+  });
+
+  const total3MesesValor = meses3.reduce((s, m) => s + m.totalValor, 0);
+  const total3MesesCount = meses3.reduce((s, m) => s + m.totalCount, 0);
+  const yaGanadas3MesesValor = meses3.reduce((s, m) => s + m.ganadasValor, 0);
+  const yaGanadas3MesesClientes = Array.from(new Set(meses3.flatMap((m) => m.ganadasClientes)));
+  const aunAbiertas3MesesValor = meses3.reduce((s, m) => s + m.abiertasValor, 0);
+  const aunAbiertas3MesesCount = meses3.reduce((s, m) => s + m.abiertasCount, 0);
+
+  // Agrupado por comercial
+  const mapaCom = new Map();
+  enriquecidas.forEach((o) => {
+    const key = o._comercialNombre;
+    const prev = mapaCom.get(key) || {
+      nombre: key,
+      oportunidades: 0,
+      activas: 0,
+      valorActivo: 0,
+      preforecastValor: 0,
+      forecastValor: 0,
+      ganadas: 0,
+      valorGanado: 0,
+      perdidas: 0,
+    };
+    prev.oportunidades++;
+    if (o._estadoFunnel === "ganada") {
+      prev.ganadas++;
+      prev.valorGanado += o._valor;
+    } else if (o._estadoFunnel === "perdida") {
+      prev.perdidas++;
+    } else {
+      prev.activas++;
+      prev.valorActivo += o._valor;
+      if (o._estadoFunnel === "preforecast") prev.preforecastValor += o._valor;
+      if (o._estadoFunnel === "forecast") prev.forecastValor += o._valor;
+    }
+    mapaCom.set(key, prev);
+  });
+  const porComercial = Array.from(mapaCom.values()).sort(
+    (a, b) => (b.oportunidades - a.oportunidades) || (b.valorActivo - a.valorActivo)
+  );
+
+  return {
+    totalOportunidades: enriquecidas.length,
+    enriquecidas,
+    activas,
+    activasConValor,
+    descubrimiento,
+    elaboracion,
+    preforecast,
+    forecast,
+    avanzadas,
+    ganadas,
+    perdidas,
+    valorActivo,
+    valorDescubrimiento,
+    valorElaboracion,
+    valorPreforecast,
+    valorForecast,
+    valorAvanzadas,
+    valorGanadas,
+    valorPerdidas,
+    tasaCierrePct,
+    tasaCierreValorPct,
+    definidas,
+    clientesNuevos: {
+      count: nuevosOps.length,
+      valor: sumVal(nuevosOps),
+    },
+    clientesExistentes: {
+      count: existentesOps.length,
+      valor: sumVal(existentesOps),
+    },
+    sinValorFueraDescubrimiento,
+    meses3,
+    total3MesesValor,
+    total3MesesCount,
+    yaGanadas3MesesValor,
+    yaGanadas3MesesClientes,
+    aunAbiertas3MesesValor,
+    aunAbiertas3MesesCount,
+    porComercial,
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     formatoMoneda,
@@ -495,5 +1008,19 @@ if (typeof module !== "undefined" && module.exports) {
     obtenerAdjuntosComplementarios,
     eliminarArchivoStorageSeguro,
     abrirVisorPdfStorage,
+    sanitizarTelefono,
+    validarTelefono,
+    validarEmail,
+    sanitizarNit,
+    validarNit,
+    validarPorcentaje,
+    validarNumeroNoNegativo,
+    validarRangoFechas,
+    validarUrlHttp,
+    activarValidacionesCampos,
+    validarFormularioContenedor,
+    formatoMillonesCOP,
+    formatoDiaMesCorto,
+    calcularMetricasComerciales,
   };
 }

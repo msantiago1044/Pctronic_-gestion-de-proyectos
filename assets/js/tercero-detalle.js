@@ -25,12 +25,7 @@
 
   function puedeEditarTercero(t) {
     if (!t) return false;
-    return (
-      esSuperUsuario ||
-      (Boolean(t.es_cliente) && puedeRegistrarClientes) ||
-      (Boolean(t.es_proveedor) && puedeRegistrarProveedores) ||
-      (Boolean(t.es_contratista) && puedeRegistrarContratistas)
-    );
+    return rolInfo.puedeEditarTerceros !== false;
   }
 
   function configurarEstadoCheckbox(chk, permitido) {
@@ -105,6 +100,8 @@
 
     document.getElementById("detalle-nombre").textContent = tercero.nombre;
     document.getElementById("d-nombre").value = tercero.nombre || "";
+    const inpContacto = document.getElementById("d-contacto-nombre");
+    if (inpContacto) inpContacto.value = tercero.contacto_nombre || "";
     document.getElementById("d-identificacion").value = tercero.identificacion || "";
     document.getElementById("d-telefono").value = tercero.telefono || "";
     document.getElementById("d-email").value = tercero.email || "";
@@ -160,8 +157,14 @@
       return mostrarAviso("El monto mínimo de retención debe ser mayor o igual a 0", "error");
     }
 
+    if (typeof validarFormularioContenedor === "function") {
+      const seccionDatos = document.querySelector("main section:first-of-type");
+      if (seccionDatos && !validarFormularioContenedor(seccionDatos).ok) return;
+    }
+
     const payload = {
       nombre,
+      contacto_nombre: document.getElementById("d-contacto-nombre")?.value.trim() || null,
       identificacion: document.getElementById("d-identificacion").value.trim() || null,
       telefono: document.getElementById("d-telefono").value.trim() || null,
       email: document.getElementById("d-email").value.trim() || null,
@@ -183,14 +186,25 @@
       contratista_id: tercero.contratista_id || null,
     };
 
+    const esColumnaFaltante = (err) => {
+      const s = `${err?.code || ""} ${err?.message || ""} ${err?.details || ""}`.toLowerCase();
+      return s.includes("contacto_nombre") || s.includes("42703") || s.includes("pgrst204");
+    };
+    const quitarContacto = (obj) => {
+      const { contacto_nombre: _omit, ...resto } = obj;
+      return resto;
+    };
+
     try {
       if (payload.es_cliente && puedeRegistrarClientes) {
-        const cliData = { nombre: payload.nombre, nit: payload.identificacion, notas: payload.notas };
+        const cliData = { nombre: payload.nombre, contacto_nombre: payload.contacto_nombre, nit: payload.identificacion, notas: payload.notas };
         if (payload.cliente_id) {
-          const { error } = await window.sb.from("clientes").update(cliData).eq("id", payload.cliente_id);
+          let { error } = await window.sb.from("clientes").update(cliData).eq("id", payload.cliente_id);
+          if (error && esColumnaFaltante(error)) ({ error } = await window.sb.from("clientes").update(quitarContacto(cliData)).eq("id", payload.cliente_id));
           if (error) throw error;
         } else {
-          const { data, error } = await window.sb.from("clientes").insert(cliData).select("id").single();
+          let { data, error } = await window.sb.from("clientes").insert(cliData).select("id").single();
+          if (error && esColumnaFaltante(error)) ({ data, error } = await window.sb.from("clientes").insert(quitarContacto(cliData)).select("id").single());
           if (error) throw error;
           payload.cliente_id = data.id;
         }
@@ -198,6 +212,7 @@
       if (payload.es_proveedor && puedeRegistrarProveedores) {
         const provData = {
           nombre: payload.nombre,
+          contacto_nombre: payload.contacto_nombre,
           nit: payload.identificacion,
           categoria: payload.categoria,
           notas: payload.notas,
@@ -207,10 +222,12 @@
           monto_minimo_retencion: payload.monto_minimo_retencion,
         };
         if (payload.proveedor_id) {
-          const { error } = await window.sb.from("proveedores").update(provData).eq("id", payload.proveedor_id);
+          let { error } = await window.sb.from("proveedores").update(provData).eq("id", payload.proveedor_id);
+          if (error && esColumnaFaltante(error)) ({ error } = await window.sb.from("proveedores").update(quitarContacto(provData)).eq("id", payload.proveedor_id));
           if (error) throw error;
         } else {
-          const { data, error } = await window.sb.from("proveedores").insert(provData).select("id").single();
+          let { data, error } = await window.sb.from("proveedores").insert(provData).select("id").single();
+          if (error && esColumnaFaltante(error)) ({ data, error } = await window.sb.from("proveedores").insert(quitarContacto(provData)).select("id").single());
           if (error) throw error;
           payload.proveedor_id = data.id;
         }
@@ -218,6 +235,7 @@
       if (payload.es_contratista && puedeRegistrarContratistas) {
         const contData = {
           nombre: payload.nombre,
+          contacto_nombre: payload.contacto_nombre,
           especialidad: payload.especialidad,
           identificacion: payload.identificacion,
           tipo_persona: payload.tipo_persona,
@@ -226,16 +244,21 @@
           email: payload.email,
         };
         if (payload.contratista_id) {
-          const { error } = await window.sb.from("contratistas").update(contData).eq("id", payload.contratista_id);
+          let { error } = await window.sb.from("contratistas").update(contData).eq("id", payload.contratista_id);
+          if (error && esColumnaFaltante(error)) ({ error } = await window.sb.from("contratistas").update(quitarContacto(contData)).eq("id", payload.contratista_id));
           if (error) throw error;
         } else {
-          const { data, error } = await window.sb.from("contratistas").insert(contData).select("id").single();
+          let { data, error } = await window.sb.from("contratistas").insert(contData).select("id").single();
+          if (error && esColumnaFaltante(error)) ({ data, error } = await window.sb.from("contratistas").insert(quitarContacto(contData)).select("id").single());
           if (error) throw error;
           payload.contratista_id = data.id;
         }
       }
 
-      const { data, error } = await window.sb.from("terceros").update(payload).eq("id", id).select().single();
+      let { data, error } = await window.sb.from("terceros").update(payload).eq("id", id).select().single();
+      if (error && esColumnaFaltante(error)) {
+        ({ data, error } = await window.sb.from("terceros").update(quitarContacto(payload)).eq("id", id).select().single());
+      }
       if (error) throw error;
       tercero = data;
       document.getElementById("detalle-nombre").textContent = tercero.nombre;
@@ -318,6 +341,7 @@
 
   document.getElementById("c-guardar").addEventListener("click", async () => {
     if (!puedeEditar) return mostrarAviso("Tu área no tiene permiso para editar contactos de este tercero.", "error");
+    if (typeof validarFormularioContenedor === "function" && modalC && !validarFormularioContenedor(modalC).ok) return;
     const nombre = document.getElementById("c-nombre").value.trim();
     if (!nombre) return mostrarAviso("El nombre del contacto es obligatorio", "error");
     const payload = {

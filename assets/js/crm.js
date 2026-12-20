@@ -31,7 +31,7 @@
     if (mainEl) {
       const avisoRo = document.createElement("div");
       avisoRo.className = "rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-medium text-blue-800";
-      avisoRo.textContent = "Modo solo lectura (Directivo): puedes consultar todo el pipeline y el detalle de cada oportunidad sin modificarla.";
+      avisoRo.textContent = "Modo solo lectura: puedes consultar todo el pipeline y el detalle de cada oportunidad sin modificarla.";
       mainEl.insertBefore(avisoRo, mainEl.firstChild);
     }
   }
@@ -120,6 +120,14 @@
     return window.sb.from("crm_ofertas_preventa").select("id, oportunidad_id, estado, titulo, empresa_id, adjuntos");
   }
 
+  async function cargarClientesSeguros() {
+    let res = await window.sb.from("clientes").select("id, nombre, contacto_nombre").order("nombre");
+    if (res.error) {
+      res = await window.sb.from("clientes").select("id, nombre").order("nombre");
+    }
+    return res;
+  }
+
   async function cargarDatos() {
     try {
       const [resOps, resCli, resEmp, resProf, resOfertas] = await Promise.all([
@@ -134,9 +142,9 @@
             proyectos:proyecto_id(id, nombre)
           `)
           .order("created_at", { ascending: false }),
-        window.sb.from("clientes").select("id, nombre").order("nombre"),
+        cargarClientesSeguros(),
         window.sb.from("empresas").select("id, nombre").order("nombre"),
-        window.sb.from("profiles").select("id, nombre_completo").order("nombre_completo"),
+        window.sb.from("profiles").select("id, nombre_completo, rol").order("nombre_completo"),
         cargarOfertasSeguras(),
       ]);
 
@@ -186,11 +194,21 @@
     }
   }
 
-  // 4. Poblar desplegables de clientes, empresas y comerciales
+  // 4. Poblar desplegables de clientes, empresas y comerciales (filtrados por rol)
+  function construirOptsPerfiles(funcion, incluirIdActual = null) {
+    const lista = typeof window.PCT_FILTRAR_PERFILES_POR_FUNCION === "function"
+      ? window.PCT_FILTRAR_PERFILES_POR_FUNCION(perfiles, funcion, incluirIdActual)
+      : perfiles;
+    return lista
+      .map((p) => `<option value="${p.id}">${escapeHtml(p.nombre_completo || "Usuario")}${p._fueraDeRol ? " (rol anterior)" : ""}</option>`)
+      .join("");
+  }
+
   function poblarSelects() {
     const optsClientes = clientes.map((c) => `<option value="${c.id}">${escapeHtml(c.nombre)}</option>`).join("");
     const optsEmpresas = empresas.map((e) => `<option value="${e.id}">${escapeHtml(e.nombre)}</option>`).join("");
-    const optsPerfiles = perfiles.map((p) => `<option value="${p.id}">${escapeHtml(p.nombre_completo || "Usuario")}</option>`).join("");
+    const optsComercial = construirOptsPerfiles("comercial");
+    const optsPreventa = construirOptsPerfiles("preventa");
 
     const selDrawerCli = document.getElementById("drawer-cliente");
     const selNuevoCli = document.getElementById("nuevo-cliente");
@@ -207,24 +225,24 @@
     const selNuevoPrev = document.getElementById("nuevo-preventa");
     const selFiltroResp = document.getElementById("filtro-responsable");
     if (selDrawerResp) {
-      selDrawerResp.innerHTML = '<option value="">Sin asignar</option>' + optsPerfiles;
+      selDrawerResp.innerHTML = '<option value="">Sin asignar</option>' + optsComercial;
       if (!verTodoCRM) selDrawerResp.disabled = true;
     }
     if (selDrawerPrev) {
-      selDrawerPrev.innerHTML = '<option value="">Sin asignar</option>' + optsPerfiles;
+      selDrawerPrev.innerHTML = '<option value="">Sin asignar</option>' + optsPreventa;
     }
     if (selNuevoResp) {
-      selNuevoResp.innerHTML = '<option value="">Sin asignar</option>' + optsPerfiles;
+      selNuevoResp.innerHTML = '<option value="">Sin asignar</option>' + construirOptsPerfiles("comercial", !verTodoCRM ? usuarioActualId : null);
       if (!verTodoCRM && usuarioActualId) {
         selNuevoResp.value = usuarioActualId;
         selNuevoResp.disabled = true;
       }
     }
     if (selNuevoPrev) {
-      selNuevoPrev.innerHTML = '<option value="">Sin asignar</option>' + optsPerfiles;
+      selNuevoPrev.innerHTML = '<option value="">Sin asignar</option>' + optsPreventa;
     }
     if (selFiltroResp) {
-      selFiltroResp.innerHTML = '<option value="">Comercial: Todos</option>' + optsPerfiles;
+      selFiltroResp.innerHTML = '<option value="">Comercial: Todos</option>' + optsComercial;
       if (!verTodoCRM) selFiltroResp.classList.add("hidden");
     }
   }
@@ -681,7 +699,45 @@
       })
       .join("");
 
+    const mc = typeof calcularMetricasComerciales === "function"
+      ? calcularMetricasComerciales({ oportunidades: filtradas })
+      : null;
+    const htmlComiteStrip = mc ? `
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-6 mb-5">
+        <div class="rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Descubrimiento</p>
+          <p class="mt-1 text-lg font-bold text-gray-900">${mc.descubrimiento.length}</p>
+          <p class="text-[11px] font-semibold text-sky-600">${formatoMillonesCOP(mc.valorDescubrimiento)}</p>
+        </div>
+        <div class="rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Propuesta Elab.</p>
+          <p class="mt-1 text-lg font-bold text-gray-900">${mc.elaboracion.length}</p>
+          <p class="text-[11px] font-semibold text-sky-600">${formatoMillonesCOP(mc.valorElaboracion)}</p>
+        </div>
+        <div class="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 shadow-sm">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-sky-700">Pre-forecast</p>
+          <p class="mt-1 text-lg font-bold text-sky-900">${mc.preforecast.length}</p>
+          <p class="text-[11px] font-semibold text-sky-700">${formatoMillonesCOP(mc.valorPreforecast)}</p>
+        </div>
+        <div class="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 shadow-sm">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-blue-800">Forecast</p>
+          <p class="mt-1 text-lg font-bold text-blue-950">${mc.forecast.length}</p>
+          <p class="text-[11px] font-semibold text-blue-800">${formatoMillonesCOP(mc.valorForecast)}</p>
+        </div>
+        <div class="rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Clientes Nuevos</p>
+          <p class="mt-1 text-lg font-bold text-gray-900">${mc.clientesNuevos.count} <span class="text-xs font-normal text-gray-400">de ${mc.totalOportunidades}</span></p>
+          <p class="text-[11px] text-gray-500">${mc.clientesExistentes.count} existentes</p>
+        </div>
+        <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 shadow-sm">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Cierre 3 meses</p>
+          <p class="mt-1 text-lg font-bold text-emerald-900">${formatoMillonesCOP(mc.total3MesesValor)}</p>
+          <p class="text-[11px] text-emerald-700">${mc.meses3.map((m) => `${m.mesCorto}: ${m.totalCount}`).join(" · ")}</p>
+        </div>
+      </div>` : "";
+
     contenedor.innerHTML = `
+      ${htmlComiteStrip}
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <!-- Embudo de Conversión por Etapa -->
         <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
@@ -748,12 +804,25 @@
     document.getElementById("drawer-cliente").value = op.cliente_id || "";
     document.getElementById("drawer-contacto").value = op.contacto_nombre || op.contacto_id || "";
     document.getElementById("drawer-telefono").value = op.contacto_telefono || "";
-    document.getElementById("drawer-responsable").value = op.responsable_id || "";
+    const selResp = document.getElementById("drawer-responsable");
+    if (selResp) {
+      selResp.innerHTML = '<option value="">Sin asignar</option>' + construirOptsPerfiles("comercial", op.responsable_id);
+      selResp.value = op.responsable_id || "";
+    }
     const selPrev = document.getElementById("drawer-preventa");
-    if (selPrev) selPrev.value = op.preventa_responsable_id || "";
+    if (selPrev) {
+      selPrev.innerHTML = '<option value="">Sin asignar</option>' + construirOptsPerfiles("preventa", op.preventa_responsable_id);
+      selPrev.value = op.preventa_responsable_id || "";
+    }
     document.getElementById("drawer-servicio").value = op.tipo_servicio || "cctv";
     document.getElementById("drawer-prioridad").value = op.prioridad || "media";
     document.getElementById("drawer-fecha").value = op.fecha_cierre_estimada || "";
+    const inpUltVis = document.getElementById("drawer-ultima-visita");
+    if (inpUltVis) inpUltVis.value = op.fecha_ultima_visita || "";
+    const selFor = document.getElementById("drawer-forecast");
+    if (selFor) selFor.value = op.clasificacion_forecast || "";
+    const selTipCli = document.getElementById("drawer-tipo-cliente");
+    if (selTipCli) selTipCli.value = op.tipo_cliente_oportunidad || "";
     document.getElementById("drawer-descripcion").value = op.descripcion || "";
     document.getElementById("drawer-motivo-perdida").value = op.motivo_perdida || "";
 
@@ -1366,6 +1435,26 @@
       const nuevaOferta = await asegurarOfertaPreventa(op, { silencioso: false });
       if (!nuevaOferta) return;
 
+      if (typeof window.PCT_NOTIFICAR === "function") {
+        if (op.preventa_responsable_id && op.preventa_responsable_id !== usuarioActualId) {
+          await window.PCT_NOTIFICAR({
+            tipo: "oferta",
+            titulo: "Nueva solicitud de Pre-venta asignada",
+            mensaje: `Se envió la oportunidad "${op.titulo}" para cotización técnica.`,
+            url: `ofertas.html?id=${encodeURIComponent(nuevaOferta.id)}`,
+            usuario_destino: op.preventa_responsable_id,
+          });
+        } else if (!op.preventa_responsable_id) {
+          await window.PCT_NOTIFICAR({
+            tipo: "oferta",
+            titulo: "Nueva solicitud de Pre-venta disponible",
+            mensaje: `Se envió la oportunidad "${op.titulo}" a Ofertas Pre-venta.`,
+            url: `ofertas.html?id=${encodeURIComponent(nuevaOferta.id)}`,
+            rol_destino: ["preventa"],
+          });
+        }
+      }
+
       try {
         await window.sb.from("crm_actividades").insert({
           oportunidad_id: op.id,
@@ -1484,9 +1573,14 @@
 
     const titulo = document.getElementById("drawer-titulo").value.trim();
     if (!titulo) return mostrarAviso("El título no puede estar vacío", "error");
+    const drawerPanelVal = document.getElementById("drawer-panel");
+    if (typeof validarFormularioContenedor === "function" && drawerPanelVal && !validarFormularioContenedor(drawerPanelVal).ok) return;
 
     const etapa = document.getElementById("drawer-etapa").value;
     const etapaAnterior = oportunidadActual.etapa;
+    const prevRespId = oportunidadActual.responsable_id || null;
+    const prevPrevId = oportunidadActual.preventa_responsable_id || null;
+    const prevInteresados = new Set(Array.isArray(oportunidadActual.interesados) ? oportunidadActual.interesados.filter(Boolean) : []);
     if (!puedeEditarCRM) return mostrarAviso("Modo solo lectura.", "error");
 
     const btn = document.getElementById("btn-drawer-guardar");
@@ -1507,6 +1601,9 @@
       const tipo_servicio = document.getElementById("drawer-servicio").value;
       const prioridad = document.getElementById("drawer-prioridad").value;
       const fecha_cierre_estimada = document.getElementById("drawer-fecha").value || null;
+      const fecha_ultima_visita = document.getElementById("drawer-ultima-visita")?.value || null;
+      const clasificacion_forecast = document.getElementById("drawer-forecast")?.value || null;
+      const tipo_cliente_oportunidad = document.getElementById("drawer-tipo-cliente")?.value || null;
       const descripcion = document.getElementById("drawer-descripcion").value.trim() || null;
       const motivo_perdida = document.getElementById("drawer-motivo-perdida").value.trim() || null;
       const valor_estimado = valorMoneda(document.getElementById("drawer-valor"));
@@ -1528,6 +1625,9 @@
         tipo_servicio,
         prioridad,
         fecha_cierre_estimada,
+        fecha_ultima_visita,
+        clasificacion_forecast,
+        tipo_cliente_oportunidad,
         descripcion,
         motivo_perdida,
         valor_estimado,
@@ -1545,16 +1645,31 @@
       if (error) {
         const msgErr = `${error.code || ""} ${error.message || ""} ${error.details || ""}`.toLowerCase();
         if (
+          msgErr.includes("clasificacion_forecast") ||
+          msgErr.includes("tipo_cliente_oportunidad") ||
+          msgErr.includes("fecha_ultima_visita") ||
           msgErr.includes("interesados") ||
           msgErr.includes("preventa_responsable_id") ||
           msgErr.includes("42703") ||
           msgErr.includes("pgrst204")
         ) {
-          const { interesados: _omitInt, preventa_responsable_id: _omitPrev, ...payloadCompat } = payloadUpdate;
-          const retry = await window.sb
+          const {
+            clasificacion_forecast: _omitFor,
+            tipo_cliente_oportunidad: _omitTipoCli,
+            fecha_ultima_visita: _omitUltVis,
+            ...payloadSinComite
+          } = payloadUpdate;
+          let retry = await window.sb
             .from("crm_oportunidades")
-            .update(payloadCompat)
+            .update(payloadSinComite)
             .eq("id", oportunidadActual.id);
+          if (retry.error) {
+            const { interesados: _omitInt, preventa_responsable_id: _omitPrev, ...payloadCompat } = payloadSinComite;
+            retry = await window.sb
+              .from("crm_oportunidades")
+              .update(payloadCompat)
+              .eq("id", oportunidadActual.id);
+          }
           error = retry.error;
           if (!error) avisoMigracionPendiente = true;
         }
@@ -1596,9 +1711,54 @@
         );
       }
 
+      // Sincronizar preventa_responsable_id con la oferta vinculada si cambió
+      const linkedOfId = oportunidadActual.oferta_preventa_id || oportunidadActual._oferta?.id || null;
+      if (linkedOfId && preventa_responsable_id !== prevPrevId) {
+        try {
+          await window.sb
+            .from("crm_ofertas_preventa")
+            .update({ responsable_id: preventa_responsable_id, updated_at: new Date().toISOString() })
+            .eq("id", linkedOfId);
+        } catch (eSyncPrev) { /* no bloqueante */ }
+      }
+
+      // Notificar asignaciones / reasignaciones (comercial, preventa e interesados nuevos)
+      if (typeof window.PCT_NOTIFICAR === "function") {
+        if (responsable_id && responsable_id !== prevRespId && responsable_id !== usuarioActualId) {
+          await window.PCT_NOTIFICAR({
+            tipo: "oferta",
+            titulo: "Oportunidad asignada en CRM",
+            mensaje: `Se te asignó la oportunidad "${titulo}".`,
+            url: `crm.html?id=${encodeURIComponent(oportunidadActual.id)}`,
+            usuario_destino: responsable_id,
+          });
+        }
+        if (preventa_responsable_id && preventa_responsable_id !== prevPrevId && preventa_responsable_id !== usuarioActualId) {
+          await window.PCT_NOTIFICAR({
+            tipo: "oferta",
+            titulo: "Solicitud de Pre-venta asignada",
+            mensaje: `Se te asignó la cotización técnica de "${titulo}".`,
+            url: linkedOfId ? `ofertas.html?id=${encodeURIComponent(linkedOfId)}` : `crm.html?id=${encodeURIComponent(oportunidadActual.id)}`,
+            usuario_destino: preventa_responsable_id,
+          });
+        }
+        const nuevosInteresados = interesadosActuales.filter(
+          (uid) => uid && !prevInteresados.has(uid) && uid !== usuarioActualId && uid !== responsable_id && uid !== preventa_responsable_id
+        );
+        for (const uidInt of nuevosInteresados) {
+          await window.PCT_NOTIFICAR({
+            tipo: "oferta",
+            titulo: "Agregado como interesado en oportunidad",
+            mensaje: `Ahora haces seguimiento a "${titulo}".`,
+            url: `crm.html?id=${encodeURIComponent(oportunidadActual.id)}`,
+            usuario_destino: uidInt,
+          });
+        }
+      }
+
       mostrarAviso(
         avisoMigracionPendiente
-          ? "Cambios guardados. Ejecuta sql/migracion_2026-12_crm_interesados.sql en Supabase para guardar interesados y preventa responsable."
+          ? "Cambios guardados. Ejecuta sql/migracion_2026-12_reunion20_ajustes.sql en Supabase para guardar Forecast, Tipo de cliente y Última visita."
           : "Oportunidad actualizada con éxito",
         avisoMigracionPendiente ? "info" : "exito"
       );
@@ -2581,8 +2741,21 @@
       modalNuevo?.classList.add("hidden");
     });
 
+    // Auto-llenar contacto directo al seleccionar cliente (si está vacío)
+    document.getElementById("nuevo-cliente")?.addEventListener("change", (e) => {
+      const cli = clientes.find((c) => c.id === e.target.value);
+      const inpC = document.getElementById("nuevo-contacto");
+      if (cli?.contacto_nombre && inpC && !inpC.value.trim()) inpC.value = cli.contacto_nombre;
+    });
+    document.getElementById("drawer-cliente")?.addEventListener("change", (e) => {
+      const cli = clientes.find((c) => c.id === e.target.value);
+      const inpC = document.getElementById("drawer-contacto");
+      if (cli?.contacto_nombre && inpC && !inpC.value.trim()) inpC.value = cli.contacto_nombre;
+    });
+
     document.getElementById("form-nuevo")?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (typeof validarFormularioContenedor === "function" && !validarFormularioContenedor(e.target).ok) return;
       const submitBtn = e.target.querySelector('button[type="submit"]');
       const textoOrig = submitBtn ? submitBtn.textContent : "";
       if (submitBtn) {
@@ -2603,6 +2776,8 @@
           : document.getElementById("nuevo-responsable").value || usuarioActualId || null;
         const preventa_responsable_id = document.getElementById("nuevo-preventa")?.value || null;
         const fecha_cierre_estimada = document.getElementById("nuevo-fecha").value || null;
+        const clasificacion_forecast = document.getElementById("nuevo-forecast")?.value || null;
+        const tipo_cliente_oportunidad = document.getElementById("nuevo-tipo-cliente")?.value || null;
 
         const payloadBase = {
           titulo,
@@ -2619,7 +2794,13 @@
 
         let { data, error } = await window.sb
           .from("crm_oportunidades")
-          .insert({ ...payloadBase, preventa_responsable_id, creado_por: usuarioActualId || null })
+          .insert({
+            ...payloadBase,
+            preventa_responsable_id,
+            clasificacion_forecast,
+            tipo_cliente_oportunidad,
+            creado_por: usuarioActualId || null,
+          })
           .select()
           .single();
 
@@ -2627,9 +2808,16 @@
           error &&
           (error.code === "42703" ||
             error.code === "PGRST204" ||
-            /creado_por|preventa_responsable_id|column|schema cache/i.test(String(error.message || "")))
+            /clasificacion_forecast|tipo_cliente_oportunidad|creado_por|preventa_responsable_id|column|schema cache/i.test(String(error.message || "")))
         ) {
-          const retry = await window.sb.from("crm_oportunidades").insert(payloadBase).select().single();
+          let retry = await window.sb
+            .from("crm_oportunidades")
+            .insert({ ...payloadBase, preventa_responsable_id, creado_por: usuarioActualId || null })
+            .select()
+            .single();
+          if (retry.error) {
+            retry = await window.sb.from("crm_oportunidades").insert(payloadBase).select().single();
+          }
           data = retry.data;
           error = retry.error;
         }
@@ -2637,8 +2825,31 @@
         if (error) throw error;
 
         // Auto-crear registro en Ofertas Pre-venta de forma idempotente para que Pre-venta no vea el tablero vacío
+        let ofertaCreada = null;
         if (data?.id) {
-          await asegurarOfertaPreventa(data, { silencioso: true });
+          ofertaCreada = await asegurarOfertaPreventa(data, { silencioso: true });
+        }
+
+        // Notificar al comercial responsable y al preventa responsable asignados
+        if (data?.id && typeof window.PCT_NOTIFICAR === "function") {
+          if (responsable_id && responsable_id !== usuarioActualId) {
+            await window.PCT_NOTIFICAR({
+              tipo: "oferta",
+              titulo: "Nueva oportunidad asignada",
+              mensaje: `Se te asignó la oportunidad "${titulo}".`,
+              url: `crm.html?id=${encodeURIComponent(data.id)}`,
+              usuario_destino: responsable_id,
+            });
+          }
+          if (preventa_responsable_id && preventa_responsable_id !== usuarioActualId) {
+            await window.PCT_NOTIFICAR({
+              tipo: "oferta",
+              titulo: "Nueva solicitud de Pre-venta asignada",
+              mensaje: `Se te asignó la cotización técnica de "${titulo}".`,
+              url: ofertaCreada?.id ? `ofertas.html?id=${encodeURIComponent(ofertaCreada.id)}` : `crm.html?id=${encodeURIComponent(data.id)}`,
+              usuario_destino: preventa_responsable_id,
+            });
+          }
         }
 
         modalNuevo.classList.add("hidden");
@@ -2660,6 +2871,6 @@
   bindEventos();
   await cargarDatos();
 
-  const opIdParam = typeof qs === "function" ? qs("id") : null;
+  const opIdParam = typeof qs === "function" ? (qs("id") || qs("op")) : null;
   if (opIdParam) abrirDrawer(opIdParam);
 })();

@@ -112,11 +112,11 @@
           </div>
           <div class="rounded-lg border border-blue-100 bg-blue-50/70 p-3 text-[11px] text-blue-900 space-y-1">
             <p class="font-semibold">Configuración en Vercel (Google Workspace):</p>
-            <p>Usa una <strong>Contraseña de aplicación (App Password)</strong> de Google Workspace con verificación en 2 pasos activada:</p>
-            <p class="font-mono text-[10px]">SMTP_HOST=smtp.gmail.com · SMTP_PORT=465 · SMTP_USER · SMTP_PASS · SMTP_FROM</p>
+            <p>Usa la cuenta <strong>notificaciones@pctronic.com</strong> con verificación en 2 pasos activada y genera una <strong>Contraseña de aplicación de 16 caracteres</strong>:</p>
+            <p class="font-mono text-[10px]">SMTP_HOST=smtp.gmail.com · SMTP_PORT=465 · SMTP_USER=notificaciones@pctronic.com · SMTP_PASS=&lt;clave 16 caracteres&gt; · SMTP_FROM="Notificaciones PCtronic &lt;notificaciones@pctronic.com&gt;"</p>
           </div>
           <form id="form-test-email" class="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100">
-            <input id="test-email-to" type="email" required placeholder="correo@empresa.com"
+            <input id="test-email-to" type="email" data-validar="email" required placeholder="correo@empresa.com"
               class="flex-1 min-w-[180px] rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
             <button id="btn-enviar-test-email" type="submit"
               class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">

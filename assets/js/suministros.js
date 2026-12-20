@@ -6,6 +6,24 @@
 (async () => {
   await window.pctronicReady;
 
+  const soloLecturaSuministros = Boolean(window.PCT_ROL_INFO?.suministrosSoloLectura);
+  const puedeVerCompras = Array.isArray(window.PCT_ROL_INFO?.modulos)
+    ? window.PCT_ROL_INFO.modulos.includes("compras")
+    : false;
+  if (!puedeVerCompras) {
+    document.querySelector('a[href="compras.html"]')?.classList.add("hidden");
+  }
+  if (soloLecturaSuministros) {
+    document.getElementById("btn-nuevo")?.classList.add("hidden");
+    const mainEl = document.querySelector("main");
+    if (mainEl) {
+      const banner = document.createElement("div");
+      banner.className = "rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-medium text-blue-800";
+      banner.textContent = "Modo solo lectura — Puedes consultar el estado de los suministros. Solo el área de Compras o Gerencia puede registrar o modificar registros.";
+      mainEl.insertBefore(banner, mainEl.firstChild);
+    }
+  }
+
   let cache = [];
   let clientesCache = [];
   let empresasCache = [];
@@ -79,12 +97,16 @@
         <td class="px-4 py-3 font-medium">${formatoMoneda(s.valor_venta)} ${s.iva_incluido ? "" : '<span class="text-[10px] text-gray-400">(+IVA)</span>'}</td>
         <td class="px-4 py-3">${badgeHtml(ESTADOS_SUMINISTRO, s.estado)}</td>
         <td class="px-4 py-3 text-right whitespace-nowrap">
-          <button class="btn-editar text-gray-400 hover:text-primary" data-id="${s.id}" title="Editar">
-            <span class="material-symbols-outlined text-[18px]">edit</span>
-          </button>
-          <button class="btn-borrar text-gray-400 hover:text-red-600" data-id="${s.id}" title="Borrar">
-            <span class="material-symbols-outlined text-[18px]">delete</span>
-          </button>
+          ${
+            soloLecturaSuministros
+              ? `<span class="text-[11px] text-gray-400">Solo lectura</span>`
+              : `<button class="btn-editar text-gray-400 hover:text-primary" data-id="${s.id}" title="Editar">
+                  <span class="material-symbols-outlined text-[18px]">edit</span>
+                </button>
+                <button class="btn-borrar text-gray-400 hover:text-red-600" data-id="${s.id}" title="Borrar">
+                  <span class="material-symbols-outlined text-[18px]">delete</span>
+                </button>`
+          }
         </td>
       </tr>`
           )
@@ -92,10 +114,14 @@
       : `<tr><td class="px-4 py-8 text-center text-gray-400" colspan="8">No hay suministros para ese filtro.</td></tr>`;
 
     tbody.querySelectorAll(".btn-editar").forEach((btn) =>
-      btn.addEventListener("click", () => abrirModal(cache.find((s) => s.id === btn.dataset.id)))
+      btn.addEventListener("click", () => {
+        if (soloLecturaSuministros) return;
+        abrirModal(cache.find((s) => s.id === btn.dataset.id));
+      })
     );
     tbody.querySelectorAll(".btn-borrar").forEach((btn) =>
       btn.addEventListener("click", async () => {
+        if (soloLecturaSuministros) return;
         if (!confirm("¿Borrar este suministro?")) return;
         const { error } = await window.sb.from("suministros").delete().eq("id", btn.dataset.id);
         if (error) return manejarError(error, "No se pudo borrar");
@@ -127,21 +153,42 @@
     document.getElementById("modal-suministro").classList.remove("flex");
   }
 
-  document.getElementById("btn-nuevo").addEventListener("click", () => abrirModal(null));
+  document.getElementById("btn-nuevo").addEventListener("click", () => {
+    if (soloLecturaSuministros) return;
+    abrirModal(null);
+  });
   document.getElementById("modal-cancelar").addEventListener("click", cerrarModal);
   document.getElementById("filtro-busqueda").addEventListener("input", render);
   document.getElementById("filtro-estado").addEventListener("change", render);
 
   document.getElementById("modal-guardar").addEventListener("click", async () => {
+    if (soloLecturaSuministros) return;
+    const cliente_id = document.getElementById("s-cliente").value || null;
+    const empresa_id = document.getElementById("s-empresa").value || null;
+    const fecha_notificacion = document.getElementById("s-fecha-notificacion").value || null;
+    const fecha_recibo_insumos = document.getElementById("s-fecha-recibo").value || null;
+    const fecha_cierre = document.getElementById("s-fecha-cierre").value || null;
+    const valor_venta = valorMoneda(document.getElementById("s-valor"));
+
+    if (!cliente_id) return mostrarAviso("Selecciona un cliente.", "error");
+    if (!empresa_id) return mostrarAviso("Selecciona una empresa.", "error");
+    if (!(valor_venta > 0)) return mostrarAviso("Ingresa un valor de venta mayor a 0.", "error");
+    if (typeof validarRangoFechas === "function") {
+      const r1 = validarRangoFechas(fecha_notificacion, fecha_recibo_insumos);
+      if (!r1.ok) return mostrarAviso("La fecha de recibo no puede ser anterior a la de notificación.", "error");
+      const r2 = validarRangoFechas(fecha_notificacion, fecha_cierre);
+      if (!r2.ok) return mostrarAviso("La fecha de cierre no puede ser anterior a la de notificación.", "error");
+    }
+
     const payload = {
-      cliente_id: document.getElementById("s-cliente").value || null,
-      empresa_id: document.getElementById("s-empresa").value || null,
+      cliente_id,
+      empresa_id,
       oferta: document.getElementById("s-oferta").value.trim() || null,
-      fecha_notificacion: document.getElementById("s-fecha-notificacion").value || null,
-      fecha_recibo_insumos: document.getElementById("s-fecha-recibo").value || null,
-      fecha_cierre: document.getElementById("s-fecha-cierre").value || null,
+      fecha_notificacion,
+      fecha_recibo_insumos,
+      fecha_cierre,
       estado: document.getElementById("s-estado").value,
-      valor_venta: valorMoneda(document.getElementById("s-valor")),
+      valor_venta,
       iva_incluido: document.getElementById("s-iva-incluido").checked,
       notas: document.getElementById("s-notas").value.trim() || null,
     };

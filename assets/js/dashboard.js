@@ -728,14 +728,78 @@
     const cont = document.getElementById("grafica-comercial-salud");
     if (!cont) return;
 
-    const etapasActivas = ["por_revisar", "prospecto", "visita", "cotizacion", "negociacion"];
-    const opsActivas = crmOportunidades.filter((o) => etapasActivas.includes(o.etapa));
-    const pipelineActivo = opsActivas.reduce((s, o) => s + Number(o.valor_estimado || 0), 0);
-    const valorPonderado = opsActivas.reduce(
-      (s, o) => s + Number(o.valor_estimado || 0) * (Number(o.probabilidad || 0) / 100),
-      0
-    );
-    const ofertasEnCurso = crmOfertas.filter((o) => o.estado !== "enviado_cliente").length;
+    const mc = typeof calcularMetricasComerciales === "function"
+      ? calcularMetricasComerciales({
+          oportunidades: crmOportunidades,
+          ofertas: crmOfertas,
+          proyectos,
+          actividades: datosGlobales.crmActividades || [],
+        })
+      : null;
+
+    const ofertasEnCurso = crmOfertas.filter(
+      (o) => !["enviado_comercial", "enviado_cliente", "ganada"].includes(o.estado)
+    ).length;
+
+    const fmtM = (v) => (typeof formatoMillonesCOP === "function" ? formatoMillonesCOP(v) : formatoMoneda(v));
+
+    const maxBucket = mc
+      ? Math.max(1, mc.descubrimiento.length, mc.elaboracion.length, mc.preforecast.length, mc.forecast.length)
+      : 1;
+
+    const barraEstadoHtml = (lbl, count, valor, colorCls = "bg-[#169AD6]") => {
+      const pct = count > 0 ? Math.max(6, Math.round((count / maxBucket) * 100)) : 0;
+      return `
+        <div class="grid grid-cols-[125px_1fr_32px_68px] items-center gap-2 text-[11px]">
+          <span class="font-medium text-gray-700 truncate">${escapeHtml(lbl)}</span>
+          <div class="h-3 w-full rounded bg-gray-100 overflow-hidden">
+            <div class="h-full rounded ${colorCls}" style="width:${pct}%"></div>
+          </div>
+          <span class="text-right font-bold text-gray-900 tabular-nums">${count}</span>
+          <span class="text-right font-semibold text-gray-600 tabular-nums">${fmtM(valor)}</span>
+        </div>`;
+    };
+
+    const commercialHtml = mc
+      ? `
+        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div class="rounded-lg border border-gray-100 bg-gray-50/70 p-2.5">
+            <p class="text-[10px] font-semibold uppercase text-gray-500">Funnel Activo</p>
+            <p class="mt-0.5 text-sm font-bold text-[#0B2545] tabular-nums">${fmtM(mc.valorActivo)}</p>
+            <p class="text-[10px] text-gray-400">${mc.activas.length} activas · ${mc.activasConValor} con valor</p>
+          </div>
+          <div class="rounded-lg border border-sky-100 bg-sky-50/60 p-2.5">
+            <p class="text-[10px] font-semibold uppercase text-sky-700">Pre-forecast / Forecast</p>
+            <p class="mt-0.5 text-sm font-bold text-sky-800 tabular-nums">${fmtM(mc.valorAvanzadas)}</p>
+            <p class="text-[10px] text-sky-700/80">${mc.preforecast.length} pre · ${mc.forecast.length} fore</p>
+          </div>
+          <div class="rounded-lg border border-emerald-100 bg-emerald-50/60 p-2.5">
+            <p class="text-[10px] font-semibold uppercase text-emerald-700">Tasa de cierre</p>
+            <p class="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">${mc.tasaCierrePct}%</p>
+            <p class="text-[10px] text-emerald-700/80">${mc.ganadas.length} de ${mc.definidas} · ${mc.tasaCierreValorPct}% valor</p>
+          </div>
+          <div class="rounded-lg border border-blue-100 bg-blue-50/60 p-2.5">
+            <p class="text-[10px] font-semibold uppercase text-blue-700">Clientes nuevos</p>
+            <p class="mt-0.5 text-sm font-bold text-[#0B2545] tabular-nums">${mc.clientesNuevos.count} <span class="text-xs font-normal text-gray-500">de ${mc.totalOportunidades}</span></p>
+            <p class="text-[10px] text-blue-700/80">${mc.clientesExistentes.count} existentes · ${ofertasEnCurso} of. prev.</p>
+          </div>
+        </div>
+        <div class="space-y-2 pt-2">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Oportunidades activas por estado (${mc.activas.length})</p>
+          ${barraEstadoHtml("Descubrimiento", mc.descubrimiento.length, mc.valorDescubrimiento)}
+          ${barraEstadoHtml("Propuesta en elab.", mc.elaboracion.length, mc.valorElaboracion)}
+          ${barraEstadoHtml("Pre-forecast", mc.preforecast.length, mc.valorPreforecast)}
+          ${barraEstadoHtml("Forecast", mc.forecast.length, mc.valorForecast, "bg-[#0E699A]")}
+        </div>
+        <div class="grid grid-cols-3 gap-2 pt-1">
+          ${mc.meses3.map((m, idx) => `
+            <div class="rounded-lg border ${idx === 0 ? "border-sky-200 bg-sky-50/60" : "border-gray-100 bg-gray-50/70"} p-2.5">
+              <p class="text-[10px] font-bold uppercase text-gray-500">${escapeHtml(m.mesNombre)}</p>
+              <p class="text-xs font-bold text-[#0B2545] tabular-nums">${fmtM(m.totalValor)}</p>
+              <p class="text-[10px] text-gray-400">${m.totalCount} cierre${m.totalCount === 1 ? "" : "s"}</p>
+            </div>`).join("")}
+        </div>`
+      : "";
 
     const estadosCfg = [
       { key: "en_curso", label: "En Curso", bar: "bg-primary", dot: "bg-primary", text: "text-blue-700" },
@@ -765,24 +829,7 @@
         : `<div class="w-full h-full bg-gray-200"></div>`;
 
     cont.innerHTML = `
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div class="rounded-lg border border-gray-100 bg-gray-50/70 p-3">
-          <p class="text-[11px] font-semibold uppercase text-gray-500">Pipeline Activo</p>
-          <p class="mt-1 text-base font-bold text-gray-900 tabular-nums">${formatoMoneda(pipelineActivo)}</p>
-          <p class="mt-0.5 text-[11px] text-gray-400">${opsActivas.length} oportunidad${opsActivas.length === 1 ? "" : "es"}</p>
-        </div>
-        <div class="rounded-lg border border-emerald-100 bg-emerald-50/60 p-3">
-          <p class="text-[11px] font-semibold uppercase text-emerald-700">Valor Ponderado</p>
-          <p class="mt-1 text-base font-bold text-emerald-700 tabular-nums">${formatoMoneda(valorPonderado)}</p>
-          <p class="mt-0.5 text-[11px] text-emerald-600/80">Proyección ponderada</p>
-        </div>
-        <div class="rounded-lg border border-blue-100 bg-blue-50/60 p-3">
-          <p class="text-[11px] font-semibold uppercase text-blue-700">Ofertas Pre-venta</p>
-          <p class="mt-1 text-base font-bold text-primary tabular-nums">${ofertasEnCurso} <span class="text-xs font-medium text-gray-500">/ ${crmOfertas.length} total</span></p>
-          <p class="mt-0.5 text-[11px] text-blue-600/80">En levantamiento / proceso</p>
-        </div>
-      </div>
-
+      ${commercialHtml}
       <div class="border-t border-gray-100 pt-4">
         <div class="mb-2 flex items-center justify-between">
           <p class="text-xs font-bold text-gray-800">Salud de Proyectos por Estado</p>
@@ -1022,6 +1069,7 @@
       cronograma,
       crmOportunidades,
       crmOfertas,
+      crmActividades,
     ] = await Promise.all([
       window.sb.from("proyectos").select("*, clientes(nombre), empresas(id, nombre, logo_url)").order("created_at", { ascending: false }),
       window.sb.from("facturas").select("*, proyectos(id, nombre, empresa_id)"),
@@ -1042,13 +1090,34 @@
       }),
       consultaOpcional(() => window.sb.from("proyecto_cronograma").select("*").order("orden", { ascending: true })),
       consultaOpcional(async () => {
-        const r = await window.sb
+        let r = await window.sb
           .from("crm_oportunidades")
-          .select("id, titulo, etapa, valor_estimado, probabilidad, empresa_id, responsable_id, motivo_perdida, fecha_cierre_estimada, created_at, updated_at, profiles:responsable_id(id, nombre_completo)");
+          .select("id, titulo, etapa, valor_estimado, probabilidad, empresa_id, cliente_id, tipo_servicio, oferta_preventa_id, responsable_id, motivo_perdida, fecha_cierre_estimada, fecha_ultima_visita, clasificacion_forecast, tipo_cliente_oportunidad, created_at, updated_at, clientes(id, nombre), profiles:responsable_id(id, nombre_completo)");
+        if (!r.error) return r;
+        r = await window.sb
+          .from("crm_oportunidades")
+          .select("id, titulo, etapa, valor_estimado, probabilidad, empresa_id, cliente_id, tipo_servicio, oferta_preventa_id, responsable_id, motivo_perdida, fecha_cierre_estimada, created_at, updated_at, clientes(id, nombre), profiles:responsable_id(id, nombre_completo)");
         if (!r.error) return r;
         return window.sb.from("crm_oportunidades").select("id, titulo, etapa, valor_estimado, probabilidad, empresa_id, created_at, updated_at");
       }),
-      consultaOpcional(() => window.sb.from("crm_ofertas_preventa").select("id, titulo, estado, prioridad, empresa_id, oportunidad_id, valor_estimado, created_at").order("created_at", { ascending: false })),
+      consultaOpcional(async () => {
+        const r = await window.sb
+          .from("crm_ofertas_preventa")
+          .select("id, titulo, estado, prioridad, empresa_id, cliente_id, responsable_id, oportunidad_id, valor_estimado, fecha_limite, adjuntos, created_at")
+          .order("created_at", { ascending: false });
+        if (!r.error) return r;
+        return window.sb
+          .from("crm_ofertas_preventa")
+          .select("id, titulo, estado, prioridad, empresa_id, oportunidad_id, valor_estimado, created_at")
+          .order("created_at", { ascending: false });
+      }),
+      consultaOpcional(() =>
+        window.sb
+          .from("crm_actividades")
+          .select("oportunidad_id, tipo, created_at")
+          .order("created_at", { ascending: false })
+          .limit(500)
+      ),
     ]);
 
     if (errProyectos) throw errProyectos;
@@ -1080,6 +1149,7 @@
       empresas: empresas || [],
       crmOportunidades: crmOportunidades || [],
       crmOfertas: crmOfertas || [],
+      crmActividades: crmActividades || [],
     };
 
     const selEmpresa = document.getElementById("filtro-empresa-dashboard");
@@ -2480,221 +2550,407 @@
   }
 
   function construirSlidesComiteComercial() {
-    const ops = datosGlobales.crmOportunidades || [];
-    const ofs = datosGlobales.crmOfertas || [];
+    const empresaFiltro = document.getElementById("filtro-empresa-dashboard")?.value || "";
+    const filtrados = obtenerDatosFiltrados(empresaFiltro);
+    const ops = filtrados.crmOportunidades || [];
+    const ofs = filtrados.crmOfertas || [];
+    const proys = filtrados.proyectos || [];
+    const acts = datosGlobales.crmActividades || [];
     const ahora = new Date();
     const fechaComite = ahora.toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric" });
-    const mesActual = ahora.getMonth();
     const anioActual = ahora.getFullYear();
 
-    const ETAPAS_CRM = [
-      { key: "por_revisar", label: "Por revisar" },
-      { key: "prospecto", label: "Prospecto" },
-      { key: "visita", label: "Visita / Levantamiento" },
-      { key: "cotizacion", label: "En Oferta / Cotización" },
-      { key: "negociacion", label: "Enviado al cliente" },
-      { key: "ganada", label: "Cerrado Ganado" },
-      { key: "perdida", label: "Cerrado Perdido" },
-      { key: "descartada", label: "Descartado" },
-    ];
-
-    const activas = ops.filter((o) => !["ganada", "perdida", "descartada"].includes(o.etapa));
-    const ganadas = ops.filter((o) => o.etapa === "ganada");
-    const perdidas = ops.filter((o) => o.etapa === "perdida" || o.etapa === "descartada");
-    const ganadasMes = ganadas.filter((o) => {
-      const d = parseDateISO(o.updated_at || o.created_at);
-      return d && d.getMonth() === mesActual && d.getFullYear() === anioActual;
+    const mc = calcularMetricasComerciales({
+      oportunidades: ops,
+      ofertas: ofs,
+      proyectos: proys,
+      actividades: acts,
+      ahora,
     });
+    const fmtM = (v, cero = "$0") => formatoMillonesCOP(v, { ceroTexto: cero });
 
-    const sumVal = (arr) => arr.reduce((s, o) => s + Number(o.valor_estimado || 0), 0);
-    const totalPipeline = sumVal(activas);
-    const totalGanado = sumVal(ganadas);
-    const totalGanadoMes = sumVal(ganadasMes);
-    const totalCerradas = ganadas.length + perdidas.length;
-    const winRate = totalCerradas > 0 ? Math.round((ganadas.length / totalCerradas) * 100) : 0;
-
-    const slideWrap = (num, titulo, sub, body) => `
-      <div class="comite-slide-card rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-7 py-4 bg-white">
-          <div class="flex items-center gap-3 min-w-0">
-            <span class="h-9 w-1.5 rounded-full bg-indigo-600 shrink-0"></span>
-            <div>
-              <p class="text-[10px] font-bold uppercase tracking-widest text-indigo-600">Comité Comercial · CRM & Pre-venta</p>
-              <h2 class="text-xl font-bold tracking-tight comite-text-navy leading-tight">${escapeHtml(titulo)}</h2>
-              ${sub ? `<p class="text-xs text-slate-500 mt-0.5">${escapeHtml(sub)}</p>` : ""}
-            </div>
-          </div>
-          <div class="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1">
-            <img src="assets/img/favicon.svg" alt="Pctronic" class="h-4 w-4" />
-            <span class="text-[10px] font-bold tracking-wider comite-text-navy uppercase">Pctronic · Grupo Integra</span>
-          </div>
+    const logoHeader = () => `
+      <div class="flex flex-col items-end shrink-0">
+        <div class="flex items-center gap-2">
+          <img src="assets/img/favicon.svg" alt="Pctronic" class="h-8 w-8" />
         </div>
-        <div class="flex-1 comite-bg-canvas px-7 py-5 space-y-5">${body}</div>
-        <div class="flex items-center justify-between border-t border-slate-200 bg-white px-7 py-3 text-[11px] text-slate-500">
-          <span>Comité Comercial · ${escapeHtml(fechaComite)}</span>
-          <span class="inline-flex items-center justify-center rounded-md bg-indigo-600 px-2.5 py-0.5 font-bold text-white tabular-nums">${num}</span>
+        <span class="text-sm font-bold tracking-tight text-[#0B2545] leading-none mt-1">pctronic</span>
+        <span class="text-[9px] text-slate-500 leading-none">seguridad electrónica</span>
+      </div>`;
+
+    const slideCom = (numStr, kicker, titulo, bodyHtml) => `
+      <div class="comite-slide-card comite-left-accent rounded-2xl bg-[#F4F7FA] border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+        <div class="flex items-start justify-between gap-4 px-8 pt-6 pb-3">
+          <div class="min-w-0">
+            <p class="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0E699A]">${escapeHtml(kicker)}</p>
+            <h2 class="text-[28px] font-extrabold tracking-tight text-[#0B2545] leading-tight mt-0.5">${escapeHtml(titulo)}</h2>
+          </div>
+          ${logoHeader()}
+        </div>
+        <div class="flex-1 px-8 py-3 space-y-4">${bodyHtml}</div>
+        <div class="flex items-center justify-between px-8 py-4 text-[11px] text-slate-500 mt-auto">
+          <span>Comité Comercial · ${escapeHtml(fechaComite)} · Cifras en millones de pesos (COP)</span>
+          <span class="font-bold text-[#0B2545] tabular-nums">${numStr}</span>
         </div>
       </div>`;
 
-    const kpiBox = (lbl, val, sub, colorCls = "text-slate-900") => `
-      <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <p class="text-[11px] font-semibold uppercase text-slate-500">${lbl}</p>
-        <p class="mt-1 text-2xl font-bold tabular-nums ${colorCls}">${val}</p>
-        <p class="mt-1 text-xs text-slate-400">${sub}</p>
-      </div>`;
+    const badgeValor = (op, modo = "estandar") => {
+      if (op._valor > 0) return `<span class="font-semibold text-[#0B2545] tabular-nums">${fmtM(op._valor)}</span>`;
+      if (modo === "descubrimiento") return `<span class="text-slate-400">Por cotizar</span>`;
+      if (modo === "revisar" && op._estadoFunnel === "preforecast" && !op._fechaUltVisita) {
+        return `<span class="font-bold text-amber-600">Revisar</span>`;
+      }
+      if (modo === "perdida") return `<span class="font-bold text-amber-600">Revisar</span>`;
+      return `<span class="text-slate-400">Sin valor</span>`;
+    };
 
-    // Slide 01: Resumen Comercial
-    const s1 = slideWrap(
-      "01",
-      "Resumen Ejecutivo Comercial",
-      "Panorama consolidado del pipeline de oportunidades y efectividad de cierre",
-      `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        ${kpiBox("Pipeline Activo", formatoMoneda(totalPipeline), `${activas.length} oportunidades abiertas`, "text-indigo-700")}
-        ${kpiBox("Cerrado Ganado (Total)", formatoMoneda(totalGanado), `${ganadas.length} negocios adjudicados`, "text-emerald-700")}
-        ${kpiBox("Ganado en el Mes", formatoMoneda(totalGanadoMes), `${ganadasMes.length} cierres este mes`, "text-emerald-600")}
-        ${kpiBox("Win Rate", `${winRate}%`, `${ganadas.length} ganadas vs ${perdidas.length} no cerradas`, winRate >= 40 ? "text-emerald-700" : "text-amber-600")}
-      </div>
-      <div class="rounded-xl border border-slate-200 bg-white p-5">
-        <h3 class="text-sm font-bold comite-text-navy mb-3">Oportunidades Activas de Mayor Valor</h3>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-100">
-              <tr><th class="px-3 py-2">Oportunidad</th><th class="px-3 py-2">Etapa</th><th class="px-3 py-2">Comercial</th><th class="px-3 py-2 text-right">Valor Oferta</th></tr>
+    const tablaOportunidades = (lista, { incluirEstado = false, modoCero = "estandar", limite = 18 } = {}) => {
+      const filas = lista.slice(0, limite);
+      const colSpan = incluirEstado ? 8 : 7;
+      const totalVal = lista.reduce((s, o) => s + (o._valor || 0), 0);
+      return `
+        <div class="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+          <table class="w-full text-left text-[11px]">
+            <thead class="comite-th-navy text-[10px] font-bold uppercase tracking-wider">
+              <tr>
+                ${incluirEstado ? `<th class="px-3 py-2.5">Estado</th>` : ""}
+                <th class="px-3 py-2.5">Cliente</th>
+                <th class="px-3 py-2.5">Proyecto</th>
+                <th class="px-3 py-2.5">Comercial</th>
+                <th class="px-3 py-2.5">Tipo</th>
+                <th class="px-3 py-2.5 text-right">Valor</th>
+                <th class="px-3 py-2.5">Últ. visita</th>
+                <th class="px-3 py-2.5">Cierre</th>
+              </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-              ${[...activas]
-                .sort((a, b) => Number(b.valor_estimado || 0) - Number(a.valor_estimado || 0))
-                .slice(0, 6)
-                .map((o) => {
-                  const et = ETAPAS_CRM.find((x) => x.key === o.etapa)?.label || o.etapa;
-                  return `<tr>
-                    <td class="px-3 py-2 font-semibold text-slate-900">${escapeHtml(o.titulo)}</td>
-                    <td class="px-3 py-2 text-slate-600">${escapeHtml(et)}</td>
-                    <td class="px-3 py-2 text-slate-600">${escapeHtml(o.profiles?.nombre_completo || "Sin asignar")}</td>
-                    <td class="px-3 py-2 text-right font-bold tabular-nums">${formatoMoneda(o.valor_estimado)}</td>
-                  </tr>`;
-                })
-                .join("") || `<tr><td colspan="4" class="px-3 py-4 text-center text-slate-400">Sin oportunidades activas</td></tr>`}
+              ${filas.length
+                ? filas.map((o, idx) => `
+                  <tr class="${idx % 2 === 1 ? "bg-slate-50/70" : "bg-white"}">
+                    ${incluirEstado ? `<td class="px-3 py-2 font-medium text-slate-700 whitespace-nowrap">${escapeHtml(o._estadoLabel)}</td>` : ""}
+                    <td class="px-3 py-2 font-semibold text-[#0B2545] max-w-[190px] truncate">${escapeHtml(o._clienteNombre)}</td>
+                    <td class="px-3 py-2 text-slate-700 max-w-[260px] truncate">${escapeHtml(o.titulo || "—")}</td>
+                    <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${escapeHtml(o._comercialNombre)}</td>
+                    <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${escapeHtml(o._tipoClienteLabel)}</td>
+                    <td class="px-3 py-2 text-right whitespace-nowrap">${badgeValor(o, modoCero)}</td>
+                    <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${escapeHtml(o._ultVisitaCorta)}</td>
+                    <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${escapeHtml(o._cierreCorto)}</td>
+                  </tr>`).join("")
+                : `<tr><td colspan="${colSpan}" class="px-4 py-8 text-center text-slate-400">Sin oportunidades registradas en esta categoría.</td></tr>`}
+              <tr class="comite-tfoot-row border-t border-sky-200">
+                <td colspan="${incluirEstado ? 5 : 4}" class="px-3 py-2.5">Total · ${lista.length}</td>
+                <td class="px-3 py-2.5 text-right tabular-nums">${fmtM(totalVal)}</td>
+                <td colspan="2" class="px-3 py-2.5 text-right text-[10px] font-normal text-slate-500">${lista.length > limite ? `Mostrando ${limite} de ${lista.length}` : ""}</td>
+              </tr>
             </tbody>
           </table>
+        </div>`;
+    };
+
+    // Slide 01: Portada
+    const s1 = `
+      <div class="comite-slide-card comite-cover-bg rounded-2xl shadow-lg overflow-hidden flex flex-col justify-center px-14 py-16">
+        <div class="max-w-2xl space-y-6">
+          <div class="flex flex-col items-start gap-2">
+            <img src="assets/img/favicon.svg" alt="Pctronic" class="h-14 w-14 rounded-lg" />
+            <div>
+              <p class="text-2xl font-bold tracking-tight text-white leading-none">pctronic</p>
+              <p class="text-xs tracking-wide text-slate-300 mt-1">seguridad electrónica</p>
+            </div>
+          </div>
+          <div class="space-y-3 pt-2">
+            <p class="text-xs font-bold uppercase tracking-[0.22em] text-[#35B5EA]">PCTRONIC · ÁREA COMERCIAL</p>
+            <h1 class="text-5xl font-extrabold tracking-tight text-white leading-none">Comité Comercial</h1>
+            <p class="text-base text-slate-300 leading-relaxed max-w-xl">
+              Funnel de oportunidades ${anioActual} por estado, cierres esperados y resultados
+            </p>
+          </div>
+          <div class="pt-3">
+            <span class="inline-flex items-center rounded-full bg-[#35B5EA] px-6 py-2 text-sm font-bold text-[#0B2545] shadow">
+              ${escapeHtml(fechaComite)}
+            </span>
+          </div>
+        </div>
+      </div>`;
+
+    // Slide 02: Resumen ejecutivo — El funnel en cifras
+    const maxEstadoCount = Math.max(1, mc.descubrimiento.length, mc.elaboracion.length, mc.preforecast.length, mc.forecast.length);
+    const barraResumen = (lbl, count, val) => {
+      const w = count > 0 ? Math.max(6, Math.round((count / maxEstadoCount) * 100)) : 0;
+      return `
+        <div class="grid grid-cols-[150px_1fr_40px_90px] items-center gap-3 py-2">
+          <span class="text-sm font-medium text-slate-700 leading-snug">${escapeHtml(lbl)}</span>
+          <div class="h-7 w-full bg-transparent flex items-center">
+            <div class="h-7 rounded bg-[#169AD6]" style="width:${w}%"></div>
+          </div>
+          <span class="text-right text-base font-extrabold text-[#0B2545] tabular-nums">${count}</span>
+          <span class="text-right text-sm font-medium text-slate-600 tabular-nums">${fmtM(val)}</span>
+        </div>`;
+    };
+    const s2 = slideCom(
+      "02",
+      "RESUMEN EJECUTIVO",
+      "El funnel en cifras",
+      `
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Oportunidades</p>
+          <p class="mt-2 text-4xl font-extrabold text-[#0B2545] tabular-nums">${mc.totalOportunidades}</p>
+          <p class="mt-2 text-xs text-slate-500">${mc.activas.length} activas</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Valor en funnel activo</p>
+          <p class="mt-2 text-3xl font-extrabold text-[#0B2545] tabular-nums">${fmtM(mc.valorActivo)}</p>
+          <p class="mt-2 text-xs text-slate-500">${mc.activasConValor} de ${mc.activas.length} con valor</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Ganadas</p>
+          <p class="mt-2 text-2xl font-extrabold text-[#0B2545] tabular-nums">${mc.ganadas.length} · ${fmtM(mc.valorGanadas)}</p>
+          <p class="mt-2 text-xs text-slate-500">En el año</p>
+        </div>
+        <div class="rounded-xl bg-[#0B2545] p-5 text-white shadow-sm">
+          <p class="text-xs font-medium text-slate-300">Perdidas</p>
+          <p class="mt-2 text-2xl font-extrabold tabular-nums">${mc.perdidas.length} · ${fmtM(mc.valorPerdidas)}</p>
+          <p class="mt-2 text-xs text-slate-300">En el año</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 pt-1">
+        <div class="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-3">OPORTUNIDADES ACTIVAS POR ESTADO (${mc.activas.length})</p>
+          <div class="space-y-1">
+            ${barraResumen("Descubrimiento", mc.descubrimiento.length, mc.valorDescubrimiento)}
+            ${barraResumen("Propuesta en elaboración", mc.elaboracion.length, mc.valorElaboracion)}
+            ${barraResumen("Pre-forecast", mc.preforecast.length, mc.valorPreforecast)}
+            ${barraResumen("Forecast", mc.forecast.length, mc.valorForecast)}
+          </div>
+        </div>
+        <div class="flex flex-col gap-4">
+          <div class="flex-1 rounded-xl bg-[#169AD6] p-5 text-[#0B2545] shadow-sm flex flex-col justify-center">
+            <p class="text-xs font-semibold text-[#0B2545]/80">Tasa de cierre</p>
+            <p class="mt-1 text-4xl font-extrabold tabular-nums">${mc.tasaCierrePct}%</p>
+            <p class="mt-2 text-xs font-medium text-[#0B2545]/80">${mc.ganadas.length} ganadas de ${mc.definidas} definidas · ${mc.tasaCierreValorPct}% en valor</p>
+          </div>
+          <div class="flex-1 rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-center">
+            <p class="text-xs font-medium text-slate-500">Clientes nuevos</p>
+            <p class="mt-1 text-3xl font-extrabold text-[#0B2545] tabular-nums">${mc.clientesNuevos.count} de ${mc.totalOportunidades}</p>
+            <p class="mt-2 text-xs text-slate-500">${mc.clientesExistentes.count} oportunidades con clientes existentes</p>
+          </div>
         </div>
       </div>`
     );
 
-    // Slide 02: Embudo por etapa
-    const maxEtapaVal = Math.max(1, ...ETAPAS_CRM.map((e) => sumVal(ops.filter((o) => o.etapa === e.key))));
-    const s2 = slideWrap(
-      "02",
-      "Embudo Comercial por Etapa",
-      "Distribución de oportunidades y montos en cada fase del CRM",
-      `<div class="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-        ${ETAPAS_CRM.map((et) => {
-          const list = ops.filter((o) => o.etapa === et.key);
-          const tot = sumVal(list);
-          const w = Math.max(4, Math.round((tot / maxEtapaVal) * 100));
-          return `
-          <div class="space-y-1">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-800">${escapeHtml(et.label)} <span class="text-slate-400 font-normal">(${list.length})</span></span>
-              <span class="font-bold tabular-nums text-slate-900">${formatoMoneda(tot)}</span>
-            </div>
-            <div class="h-3 w-full rounded-full bg-slate-100 overflow-hidden">
-              <div class="h-full rounded-full bg-indigo-600" style="width:${tot > 0 ? w : 0}%"></div>
-            </div>
-          </div>`;
-        }).join("")}
+    // Slide 03: Embudo por estado
+    const mesActualObj = mc.meses3[0] || { mesNombre: "este mes", totalValor: 0, totalCount: 0, ganadasCount: 0 };
+    const topPerdidasClientes = Array.from(new Set(mc.perdidas.map((o) => o._clienteNombre))).slice(0, 2).join(" y ");
+    const s3 = slideCom(
+      "03",
+      "FUNNEL COMERCIAL",
+      "Embudo por estado",
+      `
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-3 items-stretch pt-1">
+        <div class="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-7 shadow-sm flex flex-col justify-center gap-2">
+          <div class="comite-funnel-tier comite-funnel-1 rounded-t-sm">
+            <p class="text-sm font-extrabold">Descubrimiento · ${mc.descubrimiento.length}</p>
+            <p class="text-xs font-medium opacity-85 tabular-nums">${fmtM(mc.valorDescubrimiento)}</p>
+          </div>
+          <div class="comite-funnel-tier comite-funnel-2">
+            <p class="text-sm font-extrabold">Propuesta en elaboración · ${mc.elaboracion.length}</p>
+            <p class="text-xs font-medium opacity-85 tabular-nums">${fmtM(mc.valorElaboracion)}</p>
+          </div>
+          <div class="comite-funnel-tier comite-funnel-3">
+            <p class="text-sm font-extrabold">Pre-forecast · ${mc.preforecast.length}</p>
+            <p class="text-xs font-medium opacity-90 tabular-nums">${fmtM(mc.valorPreforecast)}</p>
+          </div>
+          <div class="comite-funnel-tier comite-funnel-4">
+            <p class="text-sm font-extrabold">Forecast · ${mc.forecast.length}</p>
+            <p class="text-xs font-medium opacity-90 tabular-nums">${fmtM(mc.valorForecast)}</p>
+          </div>
+          <div class="comite-funnel-tier comite-funnel-5 rounded-b-sm">
+            <p class="text-sm font-extrabold">Ganada · ${mc.ganadas.length}</p>
+            <p class="text-xs font-medium opacity-90 tabular-nums">${fmtM(mc.valorGanadas)}</p>
+          </div>
+        </div>
+        <div class="flex flex-col gap-4">
+          <div class="flex-1 rounded-xl bg-[#169AD6] p-5 text-[#0B2545] shadow-sm flex flex-col justify-center">
+            <p class="text-xs font-semibold text-[#0B2545]/80">Por cerrar en ${escapeHtml(mesActualObj.mesNombre.toLowerCase())}</p>
+            <p class="mt-1 text-3xl font-extrabold tabular-nums">${fmtM(mesActualObj.totalValor)}</p>
+            <p class="mt-2 text-xs font-medium text-[#0B2545]/80">${mesActualObj.totalCount} oportunidades · ${mesActualObj.ganadasCount} ya ganadas</p>
+          </div>
+          <div class="flex-1 rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-center">
+            <p class="text-xs font-medium text-slate-500">Pre-forecast y forecast</p>
+            <p class="mt-1 text-3xl font-extrabold text-[#0B2545] tabular-nums">${fmtM(mc.valorAvanzadas)}</p>
+            <p class="mt-2 text-xs text-slate-500">${mc.avanzadas.length} oportunidades avanzadas</p>
+          </div>
+          <div class="flex-1 rounded-xl bg-[#0B2545] p-5 text-white shadow-sm flex flex-col justify-center">
+            <p class="text-xs font-medium text-slate-300">Perdidas</p>
+            <p class="mt-1 text-3xl font-extrabold tabular-nums">${fmtM(mc.valorPerdidas)}</p>
+            <p class="mt-2 text-xs text-slate-300">${mc.perdidas.length} oportunidades${topPerdidasClientes ? ` · ${escapeHtml(topPerdidasClientes)}` : ""}</p>
+          </div>
+        </div>
       </div>`
     );
 
-    // Slide 03: Desempeño por Comercial
-    const porComercial = new Map();
-    ops.forEach((o) => {
-      const nombre = o.profiles?.nombre_completo || "Sin asignar";
-      if (!porComercial.has(nombre)) porComercial.set(nombre, { activas: 0, montoActivo: 0, ganadas: 0, montoGanado: 0, perdidas: 0 });
-      const row = porComercial.get(nombre);
-      const val = Number(o.valor_estimado || 0);
-      if (o.etapa === "ganada") { row.ganadas++; row.montoGanado += val; }
-      else if (o.etapa === "perdida" || o.etapa === "descartada") { row.perdidas++; }
-      else { row.activas++; row.montoActivo += val; }
-    });
-    const s3 = slideWrap(
-      "03",
-      "Desempeño por Comercial Responsable",
-      "Carga activa, negocios ganados y efectividad individual",
-      `<div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+    // Slide 04: Oportunidades ganadas
+    const s4 = slideCom(
+      "04",
+      "FUNNEL COMERCIAL · GANADAS",
+      "Oportunidades ganadas",
+      tablaOportunidades(mc.ganadas, { incluirEstado: false, modoCero: "estandar", limite: 20 })
+    );
+
+    // Slide 05: Oportunidades más avanzadas (Forecast y pre-forecast)
+    const s5 = slideCom(
+      "05",
+      "FUNNEL COMERCIAL · FORECAST Y PRE-FORECAST",
+      "Oportunidades más avanzadas",
+      tablaOportunidades(mc.avanzadas, { incluirEstado: true, modoCero: "revisar", limite: 20 })
+    );
+
+    // Slide 06: Propuestas en elaboración
+    const s6 = slideCom(
+      "06",
+      "FUNNEL COMERCIAL · PROPUESTA EN ELABORACIÓN",
+      "Propuestas en elaboración",
+      tablaOportunidades(mc.elaboracion, { incluirEstado: false, modoCero: "estandar", limite: 20 })
+    );
+
+    // Slide 07: Prospección y descubrimiento
+    const s7 = slideCom(
+      "07",
+      "FUNNEL COMERCIAL · DESCUBRIMIENTO",
+      "Prospección y descubrimiento",
+      tablaOportunidades(mc.descubrimiento, { incluirEstado: false, modoCero: "descubrimiento", limite: 20 })
+    );
+
+    // Slide 08: Oportunidades perdidas
+    const s8 = slideCom(
+      "08",
+      "FUNNEL COMERCIAL · PERDIDAS",
+      "Oportunidades perdidas",
+      tablaOportunidades(mc.perdidas, { incluirEstado: false, modoCero: "perdida", limite: 20 })
+    );
+
+    // Slide 09: Cierres esperados por mes (Mes actual + 2 siguientes)
+    const rangoMesesLbl = `${mc.meses3[0]?.mesCorto || ""} – ${mc.meses3[2]?.mesCorto || ""}`;
+    const ganadasSub = mc.yaGanadas3MesesClientes.length
+      ? mc.yaGanadas3MesesClientes.slice(0, 2).join(" y ")
+      : "Sin cierres ganados aún";
+    const s9 = slideCom(
+      "09",
+      "FUNNEL COMERCIAL",
+      "Cierres esperados por mes",
+      `
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+        ${mc.meses3.map((m) => `
+          <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col min-h-[250px]">
+            <p class="text-sm font-bold text-[#0B2545]">${escapeHtml(m.mesNombre)}</p>
+            <p class="mt-1 text-3xl font-extrabold text-[#169AD6] tabular-nums">${fmtM(m.totalValor)}</p>
+            <p class="mt-1 text-xs text-slate-500 pb-3 border-b border-slate-100">${m.totalCount} oportunidad${m.totalCount === 1 ? "" : "es"}</p>
+            <ul class="mt-3 space-y-2 text-[11px] flex-1">
+              ${m.items.length
+                ? m.items.slice(0, 8).map((it) => `
+                  <li class="flex items-start justify-between gap-2">
+                    <span class="text-slate-700 truncate"><strong class="text-[#0B2545]">${escapeHtml(it._clienteNombre)}</strong> · ${escapeHtml(it._estadoCorto)}</span>
+                    <span class="font-bold text-[#0B2545] tabular-nums shrink-0">${fmtM(it._valor, "Sin valor")}</span>
+                  </li>`).join("")
+                : `<li class="text-slate-400 italic">Sin cierres programados</li>`}
+            </ul>
+          </div>`).join("")}
+      </div>
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-3 pt-1">
+        <div class="rounded-xl bg-[#0B2545] p-5 text-white shadow-sm">
+          <p class="text-xs font-medium text-slate-300">Por cerrar ${escapeHtml(rangoMesesLbl)}</p>
+          <p class="mt-1 text-3xl font-extrabold tabular-nums">${fmtM(mc.total3MesesValor)}</p>
+          <p class="mt-1 text-xs text-slate-300">${mc.total3MesesCount} oportunidades con fecha de cierre</p>
+        </div>
+        <div class="rounded-xl bg-[#169AD6] p-5 text-[#0B2545] shadow-sm">
+          <p class="text-xs font-semibold text-[#0B2545]/80">Ya ganadas</p>
+          <p class="mt-1 text-3xl font-extrabold tabular-nums">${fmtM(mc.yaGanadas3MesesValor)}</p>
+          <p class="mt-1 text-xs font-medium text-[#0B2545]/80 truncate">${escapeHtml(ganadasSub)}</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Aún abiertas</p>
+          <p class="mt-1 text-3xl font-extrabold text-[#0B2545] tabular-nums">${fmtM(mc.aunAbiertas3MesesValor)}</p>
+          <p class="mt-1 text-xs text-slate-500">${mc.aunAbiertas3MesesCount} oportunidades por concretar</p>
+        </div>
+      </div>`
+    );
+
+    // Slide 10: Oportunidades por comercial
+    const s10 = slideCom(
+      "10",
+      "FUNNEL COMERCIAL",
+      "Oportunidades por comercial",
+      `
+      <div class="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
         <table class="w-full text-left text-xs">
-          <thead class="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-100">
-            <tr><th class="px-4 py-3">Comercial</th><th class="px-4 py-3 text-right">Activas</th><th class="px-4 py-3 text-right">Pipeline Activo</th><th class="px-4 py-3 text-right">Ganadas</th><th class="px-4 py-3 text-right">Monto Ganado</th><th class="px-4 py-3 text-right">No Cerradas</th></tr>
+          <thead class="comite-th-navy text-[11px] font-bold">
+            <tr>
+              <th class="px-4 py-3">Comercial</th>
+              <th class="px-4 py-3 text-right">Oportunidades</th>
+              <th class="px-4 py-3 text-right">Activas</th>
+              <th class="px-4 py-3 text-right">Valor activo</th>
+              <th class="px-4 py-3 text-right">Ganadas</th>
+              <th class="px-4 py-3 text-right">Valor ganado</th>
+              <th class="px-4 py-3 text-right">Perdidas</th>
+            </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            ${Array.from(porComercial.entries())
-              .sort((a, b) => b[1].montoGanado + b[1].montoActivo - (a[1].montoGanado + a[1].montoActivo))
-              .map(([nombre, r]) => `<tr>
-                <td class="px-4 py-3 font-bold text-slate-900">${escapeHtml(nombre)}</td>
-                <td class="px-4 py-3 text-right">${r.activas}</td>
-                <td class="px-4 py-3 text-right font-semibold tabular-nums">${formatoMoneda(r.montoActivo)}</td>
-                <td class="px-4 py-3 text-right text-emerald-700 font-bold">${r.ganadas}</td>
-                <td class="px-4 py-3 text-right text-emerald-700 font-bold tabular-nums">${formatoMoneda(r.montoGanado)}</td>
-                <td class="px-4 py-3 text-right text-rose-600">${r.perdidas}</td>
-              </tr>`)
-              .join("") || `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Sin datos comerciales</td></tr>`}
+            ${mc.porComercial.length
+              ? mc.porComercial.map((r, idx) => `
+                <tr class="${idx % 2 === 1 ? "bg-slate-50/70" : "bg-white"}">
+                  <td class="px-4 py-3 font-semibold text-[#0B2545]">${escapeHtml(r.nombre)}</td>
+                  <td class="px-4 py-3 text-right tabular-nums">${r.oportunidades}</td>
+                  <td class="px-4 py-3 text-right tabular-nums">${r.activas}</td>
+                  <td class="px-4 py-3 text-right font-semibold tabular-nums">${fmtM(r.valorActivo, "—")}</td>
+                  <td class="px-4 py-3 text-right tabular-nums">${r.ganadas}</td>
+                  <td class="px-4 py-3 text-right font-semibold tabular-nums">${fmtM(r.valorGanado, "—")}</td>
+                  <td class="px-4 py-3 text-right tabular-nums">${r.perdidas}</td>
+                </tr>`).join("")
+              : `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Sin datos comerciales</td></tr>`}
+            <tr class="comite-tfoot-row border-t border-sky-200">
+              <td class="px-4 py-3">Total</td>
+              <td class="px-4 py-3 text-right tabular-nums">${mc.totalOportunidades}</td>
+              <td class="px-4 py-3 text-right tabular-nums">${mc.activas.length}</td>
+              <td class="px-4 py-3 text-right tabular-nums">${fmtM(mc.valorActivo)}</td>
+              <td class="px-4 py-3 text-right tabular-nums">${mc.ganadas.length}</td>
+              <td class="px-4 py-3 text-right tabular-nums">${fmtM(mc.valorGanadas)}</td>
+              <td class="px-4 py-3 text-right tabular-nums">${mc.perdidas.length}</td>
+            </tr>
           </tbody>
         </table>
-      </div>`
-    );
-
-    // Slide 04: Ganadas vs Perdidas / Descartadas
-    const s4 = slideWrap(
-      "04",
-      "Análisis de Cierres (Ganadas vs. Perdidas / Descartadas)",
-      "Detalle reciente de negocios cerrados y motivos de no adjudicación",
-      `<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div class="rounded-xl border border-emerald-200 bg-white p-4">
-          <h3 class="text-xs font-bold uppercase text-emerald-800 mb-3">Últimas Ganadas (${ganadas.length})</h3>
-          <ul class="space-y-2 text-xs">
-            ${ganadas.slice(0, 6).map((o) => `<li class="flex justify-between gap-2 border-b border-slate-100 pb-1.5"><span class="font-semibold text-slate-800 truncate">${escapeHtml(o.titulo)}</span><span class="font-bold text-emerald-700 shrink-0">${formatoMoneda(o.valor_estimado)}</span></li>`).join("") || `<li class="text-slate-400">Sin cierres ganados</li>`}
-          </ul>
+      </div>
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-3 pt-2">
+        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Clientes nuevos</p>
+          <p class="mt-1 text-3xl font-extrabold text-[#0B2545] tabular-nums">${mc.clientesNuevos.count}</p>
+          <p class="mt-1 text-xs text-slate-500">${fmtM(mc.clientesNuevos.valor)} en valor</p>
         </div>
-        <div class="rounded-xl border border-rose-200 bg-white p-4">
-          <h3 class="text-xs font-bold uppercase text-rose-800 mb-3">Perdidas / Descartadas (${perdidas.length})</h3>
-          <ul class="space-y-2 text-xs">
-            ${perdidas.slice(0, 6).map((o) => `<li class="border-b border-slate-100 pb-1.5"><div class="flex justify-between gap-2"><span class="font-semibold text-slate-800 truncate">${escapeHtml(o.titulo)}</span><span class="text-rose-700 shrink-0">${formatoMoneda(o.valor_estimado)}</span></div><p class="text-[11px] text-slate-500">${escapeHtml(o.motivo_perdida || "Sin motivo registrado")}</p></li>`).join("") || `<li class="text-slate-400">Sin oportunidades perdidas/descartadas</li>`}
-          </ul>
+        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Clientes existentes</p>
+          <p class="mt-1 text-3xl font-extrabold text-[#0B2545] tabular-nums">${mc.clientesExistentes.count}</p>
+          <p class="mt-1 text-xs text-slate-500">${fmtM(mc.clientesExistentes.valor)} en valor</p>
         </div>
-      </div>`
-    );
-
-    // Slide 05: Ofertas Pre-venta
-    const EST_OF = [
-      { key: "levantamiento", label: "Visita / Levantamiento" },
-      { key: "en_proceso", label: "En proceso" },
-      { key: "finalizado", label: "Finalizado" },
-      { key: "enviado_comercial", label: "Enviado al Comercial" },
-      { key: "ganada", label: "Ganada" },
-    ];
-    const s5 = slideWrap(
-      "05",
-      "Estado de Ofertas en Pre-venta",
-      "Carga técnica y cotizaciones listas o entregadas al área comercial",
-      `<div class="grid grid-cols-1 gap-3 sm:grid-cols-5">
-        ${EST_OF.map((e) => {
-          const list = ofs.filter((x) => (x.estado === "enviado_cliente" ? "enviado_comercial" : x.estado) === e.key);
-          const monto = list.reduce((s, x) => s + Number(x.valor_estimado || 0), 0);
-          return `<div class="rounded-xl border border-slate-200 bg-white p-4 text-center">
-            <p class="text-[11px] font-bold text-slate-500 uppercase">${escapeHtml(e.label)}</p>
-            <p class="mt-2 text-2xl font-bold text-indigo-700">${list.length}</p>
-            <p class="mt-1 text-xs font-semibold text-slate-600">${formatoMoneda(monto)}</p>
-          </div>`;
-        }).join("")}
+        <div class="rounded-xl bg-[#169AD6] p-5 text-[#0B2545] shadow-sm">
+          <p class="text-xs font-semibold text-[#0B2545]/80">Sin valor fuera de descubrimiento</p>
+          <p class="mt-1 text-3xl font-extrabold tabular-nums">${mc.sinValorFueraDescubrimiento}</p>
+          <p class="mt-1 text-xs font-medium text-[#0B2545]/80">Propuesta o pre-forecast sin valor registrado</p>
+        </div>
       </div>`
     );
 
     return [
-      { num: "01", titulo: "Resumen Comercial", html: s1 },
-      { num: "02", titulo: "Embudo por Etapa", html: s2 },
-      { num: "03", titulo: "Desempeño por Comercial", html: s3 },
-      { num: "04", titulo: "Cierres Ganados vs Perdidos", html: s4 },
-      { num: "05", titulo: "Ofertas Pre-venta", html: s5 },
+      { num: "01", titulo: "Portada · Comité Comercial", html: s1 },
+      { num: "02", titulo: "El funnel en cifras", html: s2 },
+      { num: "03", titulo: "Embudo por estado", html: s3 },
+      { num: "04", titulo: "Oportunidades ganadas", html: s4 },
+      { num: "05", titulo: "Oportunidades más avanzadas", html: s5 },
+      { num: "06", titulo: "Propuestas en elaboración", html: s6 },
+      { num: "07", titulo: "Prospección y descubrimiento", html: s7 },
+      { num: "08", titulo: "Oportunidades perdidas", html: s8 },
+      { num: "09", titulo: "Cierres esperados por mes", html: s9 },
+      { num: "10", titulo: "Oportunidades por comercial", html: s10 },
     ];
   }
 

@@ -62,7 +62,7 @@
     </div>`;
   const input = (id, tipo = "text", attrs = "") => `<input id="${id}" type="${tipo}" ${attrs} class="${CLASE_INPUT}" />`;
   const pct = (id, ayuda, etiqueta) =>
-    campo(id, etiqueta, `<div class="relative">${input(id, "number", 'min="0" step="0.1" inputmode="decimal"')}<span class="pointer-events-none absolute inset-y-0 right-8 flex items-center text-xs text-gray-400">%</span></div>`, ayuda);
+    campo(id, etiqueta, `<div class="relative">${input(id, "number", 'min="0" max="100" data-validar="porcentaje" step="0.1" inputmode="decimal"')}<span class="pointer-events-none absolute inset-y-0 right-8 flex items-center text-xs text-gray-400">%</span></div>`, ayuda);
   const fmtPctClean = (v) => (v === null || v === undefined || v === "" ? "" : Math.round(Number(v) * 100) / 100);
 
   PCT.formInicioHtml = () => `
@@ -241,10 +241,14 @@
 
     const pintarOpcionesCoord = (usuarios) => {
       if (!selCoord) return;
-      const lista = Array.isArray(usuarios) ? usuarios : [];
+      const listaBase = Array.isArray(usuarios) ? usuarios : [];
+      const lista = typeof window.PCT_FILTRAR_PERFILES_POR_FUNCION === "function"
+        ? window.PCT_FILTRAR_PERFILES_POR_FUNCION(listaBase, "coordinador", idCoordInicial)
+        : listaBase;
       let matchedId = idCoordInicial;
       if (!matchedId && nombreCoordInicial) {
-        const uMatch = lista.find((u) => PCT.norm(u.nombre_completo) === PCT.norm(nombreCoordInicial));
+        const uMatch = lista.find((u) => PCT.norm(u.nombre_completo) === PCT.norm(nombreCoordInicial))
+          || listaBase.find((u) => PCT.norm(u.nombre_completo) === PCT.norm(nombreCoordInicial));
         if (uMatch) matchedId = uMatch.id;
       }
       const tieneLegacy = !matchedId && Boolean(nombreCoordInicial);
@@ -255,7 +259,8 @@
           : []),
         ...lista.map((u) => {
           const nom = (u.nombre_completo || "Sin nombre").trim();
-          return `<option value="${escapeHtml(u.id)}" data-nombre="${escapeHtml(nom)}" ${matchedId === u.id ? "selected" : ""}>${escapeHtml(nom)}</option>`;
+          const suf = u._fueraDeRol ? " (rol anterior)" : "";
+          return `<option value="${escapeHtml(u.id)}" data-nombre="${escapeHtml(nom)}" ${matchedId === u.id ? "selected" : ""}>${escapeHtml(nom)}${suf}</option>`;
         }),
       ].join("");
 
@@ -404,12 +409,18 @@
     const form = root.querySelector("#form-inicio");
     root.querySelector("#form-inicio-campos").innerHTML = PCT.formInicioHtml();
     PCT.llenarFormInicio(form, PCT.estado.proyecto);
+    if (typeof activarValidacionesCampos === "function") activarValidacionesCampos(form);
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (typeof validarFormularioContenedor === "function" && !validarFormularioContenedor(form).ok) return;
       const payload = PCT.leerFormInicio(form);
       if (!payload.nombre) return mostrarAviso("El nombre del proyecto es obligatorio.", "error");
       if (!payload.empresa_id) return mostrarAviso("Selecciona la empresa propia del proyecto.", "error");
+      if (typeof validarRangoFechas === "function") {
+        const chkFechas = validarRangoFechas(payload.fecha_inicio, payload.fecha_fin_estimada);
+        if (!chkFechas.ok) return mostrarAviso(chkFechas.error, "error");
+      }
       const prevCoordId = PCT.estado.proyecto?.coordinador_id || null;
 
       let { data: updatedRows, error } = await window.sb

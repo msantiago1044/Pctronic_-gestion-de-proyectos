@@ -29,6 +29,7 @@
   };
   const reglaTabla = PERMISOS_TABLA[cfg?.tabla];
   const puedeEscribir = reglaTabla ? reglaTabla.ok : true;
+  const puedeEditar = cfg?.tabla === "empresas" ? puedeEscribir : (rolInfo.puedeEditarTerceros !== false);
   const puedeEliminar = Boolean(rolInfo.puedeEliminar);
   let cache = [];
   let editandoId = null;
@@ -110,7 +111,7 @@
           ${celdas(f)}
           <td class="px-4 py-3 text-right whitespace-nowrap">
             ${
-              puedeEscribir
+              puedeEditar
                 ? `<button class="btn-editar text-gray-400 hover:text-primary" data-id="${f.id}" title="Editar">
                     <span class="material-symbols-outlined text-[18px]">edit</span>
                   </button>
@@ -212,7 +213,7 @@
     return `
       <div id="campo-wrap-${c.key}" data-show-if="${c.showIf ? escapeHtml(JSON.stringify(c.showIf)) : ""}">
         <label class="mb-1 block text-sm font-medium text-gray-700">${escapeHtml(c.label)}${c.requerido ? " *" : ""}</label>
-        <input id="campo-${c.key}" type="${c.tipo || "text"}" ${c.requerido ? "required" : ""}
+        <input id="campo-${c.key}" type="${c.tipo || "text"}" ${c.validar ? `data-validar="${escapeHtml(c.validar)}"` : ""} ${c.requerido ? "required" : ""}
           class="block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary focus:ring-primary sm:text-sm"
           value="${escapeHtml(valorActual || "")}" />
       </div>`;
@@ -230,7 +231,8 @@
   }
 
   function abrirModal(registro) {
-    if (!puedeEscribir) return mostrarAviso(reglaTabla?.msg || "Sin permisos de escritura.", "error");
+    if (registro && !puedeEditar) return mostrarAviso(reglaTabla?.msg || "Sin permisos de edición.", "error");
+    if (!registro && !puedeEscribir) return mostrarAviso(reglaTabla?.msg || "Sin permisos de escritura.", "error");
     editandoId = registro?.id || null;
     const tituloSingular =
       cfg.tituloSingular ||
@@ -246,9 +248,11 @@
       if (el) el.addEventListener("change", actualizarVisibilidadCondicional);
     });
     actualizarVisibilidadCondicional();
+    const modalCat = document.getElementById("modal-catalogo");
+    if (typeof activarValidacionesCampos === "function" && modalCat) activarValidacionesCampos(modalCat);
 
-    document.getElementById("modal-catalogo").classList.remove("hidden");
-    document.getElementById("modal-catalogo").classList.add("flex");
+    modalCat.classList.remove("hidden");
+    modalCat.classList.add("flex");
   }
 
   function cerrarModal() {
@@ -275,7 +279,10 @@
   }
 
   document.getElementById("modal-guardar").addEventListener("click", async () => {
-    if (!puedeEscribir) return mostrarAviso("Sin permisos de escritura.", "error");
+    if (editandoId && !puedeEditar) return mostrarAviso("Sin permisos de edición.", "error");
+    if (!editandoId && !puedeEscribir) return mostrarAviso("Sin permisos de escritura.", "error");
+    const modalCat = document.getElementById("modal-catalogo");
+    if (typeof validarFormularioContenedor === "function" && modalCat && !validarFormularioContenedor(modalCat).ok) return;
     const payload = {};
     for (const c of cfg.campos) {
       if (c.calculado) continue;
@@ -306,11 +313,21 @@
       return mostrarAviso(`El campo "${cfg.campos[0].label}" es obligatorio`, "error");
     }
 
-    const query = editandoId
+    let query = editandoId
       ? window.sb.from(cfg.tabla).update(payload).eq("id", editandoId)
       : window.sb.from(cfg.tabla).insert(payload);
 
-    const { error } = await query;
+    let { error } = await query;
+    if (error && "contacto_nombre" in payload) {
+      const msg = `${error.code || ""} ${error.message || ""}`.toLowerCase();
+      if (msg.includes("contacto_nombre") || msg.includes("42703") || msg.includes("pgrst204")) {
+        const { contacto_nombre: _omit, ...payloadCompat } = payload;
+        const retry = editandoId
+          ? await window.sb.from(cfg.tabla).update(payloadCompat).eq("id", editandoId)
+          : await window.sb.from(cfg.tabla).insert(payloadCompat);
+        error = retry.error;
+      }
+    }
     if (error) return manejarError(error, "No se pudo guardar");
     cerrarModal();
     mostrarAviso("Guardado correctamente", "exito");

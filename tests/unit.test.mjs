@@ -491,7 +491,7 @@ test("sql/migracion_2026-12_auditoria_terceros.sql: define auditoría global y p
   assert.match(sql, /create trigger trg_terceros_validar_roles_area/i);
 });
 
-test("layout.js: auditoria solo en super_usuario/directivo y facturacion en los 10 roles", () => {
+test("layout.js: auditoria solo en super_usuario, Gerente label, jefe_compras sin proyectos, comercial con suministros y facturacion en los 10 roles", () => {
   const layoutCode = fs.readFileSync(path.join(ROOT, "assets/js/layout.js"), "utf8");
   const m = layoutCode.match(/const ROLES_CONFIG = \{[\s\S]*?\r?\n\};\s*\r?\n\s*window\.PCT_ROLES_CONFIG = ROLES_CONFIG;/);
   assert.ok(m, "Debe encontrarse ROLES_CONFIG en layout.js");
@@ -508,16 +508,20 @@ test("layout.js: auditoria solo en super_usuario/directivo y facturacion en los 
   const rolesCfg = rolCtx.window.PCT_ROLES_CONFIG;
   const roleKeys = Object.keys(rolesCfg);
   assert.equal(roleKeys.length, 10, `Se esperaban 10 roles y se encontraron ${roleKeys.length}`);
+  assert.equal(rolesCfg.directivo.label, "Gerente");
+  assert.ok(!rolesCfg.jefe_compras.modulos.includes("proyectos"), "jefe_compras no debe incluir proyectos por defecto");
+  assert.ok(rolesCfg.comercial.modulos.includes("suministros"), "comercial debe incluir suministros (solo lectura)");
+  assert.ok(rolesCfg.jefe_comercial.modulos.includes("suministros"), "jefe_comercial debe incluir suministros (solo lectura)");
 
   for (const key of roleKeys) {
     assert.ok(
       rolesCfg[key].modulos.includes("facturacion"),
       `El rol ${key} debe incluir el módulo facturacion`
     );
-    if (key === "super_usuario" || key === "directivo") {
+    if (key === "super_usuario") {
       assert.ok(
         rolesCfg[key].modulos.includes("auditoria"),
-        `El rol ${key} debe incluir el módulo auditoria`
+        "super_usuario debe incluir el módulo auditoria"
       );
     } else {
       assert.ok(
@@ -526,4 +530,89 @@ test("layout.js: auditoria solo en super_usuario/directivo y facturacion en los 
       );
     }
   }
+});
+
+test("util.js: validadores y sanitizadores de teléfono, email, NIT, porcentaje, fechas y URL", () => {
+  assert.equal(ctx.sanitizarTelefono("abc+57 300-123-4567xyz"), "+57 300-123-4567");
+  assert.equal(ctx.validarTelefono("+57 300 123 4567").ok, true);
+  assert.equal(ctx.validarTelefono("300abc1234").ok, false);
+  assert.equal(ctx.validarTelefono("12345").ok, false);
+  assert.equal(ctx.validarTelefono("", { obligatorio: false }).ok, true);
+  assert.equal(ctx.validarTelefono("", { obligatorio: true }).ok, false);
+
+  assert.equal(ctx.validarEmail("ventas@pctronic.com").ok, true);
+  assert.equal(ctx.validarEmail("invalido@").ok, false);
+  assert.equal(ctx.validarEmail("", { obligatorio: true }).ok, false);
+
+  assert.equal(ctx.sanitizarNit("NIT 900.123.456-7!"), "900.123.456-7");
+  assert.equal(ctx.validarNit("900.123.456-7").ok, true);
+  assert.equal(ctx.validarNit("900ABC123").ok, false);
+  assert.equal(ctx.validarNit("12").ok, false);
+
+  assert.equal(ctx.validarPorcentaje(0).ok, true);
+  assert.equal(ctx.validarPorcentaje(100).ok, true);
+  assert.equal(ctx.validarPorcentaje(101).ok, false);
+  assert.equal(ctx.validarPorcentaje(-5).ok, false);
+
+  assert.equal(ctx.validarRangoFechas("2026-12-01", "2026-12-20").ok, true);
+  assert.equal(ctx.validarRangoFechas("2026-12-20", "2026-12-01").ok, false);
+
+  assert.equal(ctx.validarUrlHttp("https://pctronic.com/doc.pdf").ok, true);
+  assert.equal(ctx.validarUrlHttp("javascript:alert(1)").ok, false);
+});
+
+test("util.js: formatoMillonesCOP, formatoDiaMesCorto y calcularMetricasComerciales", () => {
+  assert.equal(ctx.formatoMillonesCOP(436900000), "$436,9 M");
+  assert.equal(ctx.formatoMillonesCOP(0, { ceroTexto: "Sin valor" }), "Sin valor");
+  assert.equal(ctx.formatoDiaMesCorto("2026-12-09"), "9 dic");
+  assert.equal(ctx.formatoDiaMesCorto(null), "—");
+
+  const mc = ctx.calcularMetricasComerciales({
+    ahora: new Date(2026, 11, 15), // 15 dic 2026
+    proyectos: [{ id: "p1", cliente_id: "c_exist" }],
+    actividades: [{ oportunidad_id: "o1", tipo: "visita", created_at: "2026-12-09T10:00:00Z" }],
+    oportunidades: [
+      { id: "o1", titulo: "Proy Descub", etapa: "prospecto", cliente_id: "c_new1", valor_estimado: 42100000, fecha_cierre_estimada: "2027-02-20", clientes: { nombre: "Cerrejon" }, profiles: { nombre_completo: "Alberto" } },
+      { id: "o2", titulo: "Proy Elab", etapa: "visita", cliente_id: "c_new2", valor_estimado: 0, clientes: { nombre: "Findeter" }, profiles: { nombre_completo: "Alberto" } },
+      { id: "o3", titulo: "Proy Pre", etapa: "cotizacion", cliente_id: "c_exist", valor_estimado: 69400000, fecha_cierre_estimada: "2026-12-15", clientes: { nombre: "Dotarium" }, profiles: { nombre_completo: "Alberto" } },
+      { id: "o4", titulo: "Proy Fore", etapa: "negociacion", cliente_id: "c_exist", valor_estimado: 22200000, fecha_cierre_estimada: "2027-01-20", clientes: { nombre: "Procaps" }, profiles: { nombre_completo: "Maria" } },
+      { id: "o5", titulo: "Proy Ganada", etapa: "ganada", cliente_id: "c_new3", valor_estimado: 36600000, fecha_cierre_estimada: "2026-12-15", clientes: { nombre: "Acepalma" }, profiles: { nombre_completo: "Maria" } },
+      { id: "o6", titulo: "Proy Perdida", etapa: "perdida", cliente_id: "c_exist", valor_estimado: 36600000, clientes: { nombre: "Fenoco" }, profiles: { nombre_completo: "Alberto" } },
+    ],
+  });
+
+  assert.equal(mc.totalOportunidades, 6);
+  assert.equal(mc.activas.length, 4);
+  assert.equal(mc.descubrimiento.length, 1);
+  assert.equal(mc.elaboracion.length, 1);
+  assert.equal(mc.preforecast.length, 1);
+  assert.equal(mc.forecast.length, 1);
+  assert.equal(mc.ganadas.length, 1);
+  assert.equal(mc.perdidas.length, 1);
+  assert.equal(mc.tasaCierrePct, 50);
+  assert.equal(mc.tasaCierreValorPct, 50);
+  assert.equal(mc.clientesNuevos.count, 3);
+  assert.equal(mc.clientesExistentes.count, 3);
+  assert.equal(mc.sinValorFueraDescubrimiento, 1);
+  assert.equal(mc.descubrimiento[0]._ultVisitaCorta, "9 dic");
+  assert.equal(mc.meses3[0].totalCount, 2); // o3 (pre-forecast) + o5 (ganada)
+  assert.equal(mc.meses3[1].totalCount, 1); // o4 (forecast)
+  assert.equal(mc.meses3[2].totalCount, 1); // o1 (descubrimiento)
+  assert.equal(mc.total3MesesCount, 4);
+  assert.equal(mc.porComercial[0].nombre, "Alberto");
+  assert.equal(mc.porComercial[0].oportunidades, 4);
+});
+
+test("sql/migracion_2026-12_reunion20_ajustes.sql: contiene ajustes clave de la reunión 20 dic", () => {
+  const sqlPath = path.join(ROOT, "sql/migracion_2026-12_reunion20_ajustes.sql");
+  assert.ok(fs.existsSync(sqlPath), "Debe existir la migración 2026-12_reunion20_ajustes.sql");
+  const sql = fs.readFileSync(sqlPath, "utf8");
+  assert.match(sql, /contacto_nombre/i);
+  assert.match(sql, /clasificacion_forecast/i);
+  assert.match(sql, /tipo_cliente_oportunidad/i);
+  assert.match(sql, /fecha_ultima_visita/i);
+  assert.match(sql, /auditoria_select_super_usuario/i);
+  assert.match(sql, /suministros_area_insert/i);
+  assert.match(sql, /compras_sol_update/i);
+  assert.match(sql, /supabase_realtime/i);
 });

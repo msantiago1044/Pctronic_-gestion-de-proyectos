@@ -128,6 +128,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     e.preventDefault();
     const to = document.getElementById("test-email-to")?.value.trim();
     if (!to) return;
+    if (typeof validarEmail === "function") {
+      const checkEmail = validarEmail(to, { obligatorio: true });
+      if (!checkEmail.ok) return mostrarAviso(checkEmail.error, "error");
+    }
     const btn = document.getElementById("btn-enviar-test-email");
     if (btn) btn.disabled = true;
     try {
@@ -156,15 +160,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Tab 2: Empresas, Usuarios y Matriz de Roles
   // --------------------------------------------------------------------------
   const REGLAS_ROL = {
-    super_usuario: "Acceso total, configuración global, empresas, usuarios, trazabilidad, todos los terceros y borrado.",
-    directivo: "Lectura global (incluye Trazabilidad; CRM, Ofertas y Terceros en solo lectura) + aprueba compras y reasigna coordinadores.",
-    director_comercial: "Acceso total comercial y gerencial: CRM, Pre-venta, Proyectos, aprueba compras y registra Clientes en Terceros.",
-    jefe_comercial: "Administra todo el CRM y Pre-venta, ve todas las tarjetas, filtra por comercial y registra Clientes en Terceros.",
-    comercial: "Solo ve y gestiona sus propias oportunidades del CRM; sin acceso a Pre-venta; registra Clientes en Terceros.",
+    super_usuario: "Acceso total, configuración global, empresas, usuarios, trazabilidad de cambios, todos los terceros y borrado.",
+    directivo: "Gerente: acceso operativo total (proyectos, CRM, ofertas, compras, suministros, facturación y terceros) excepto Configuración y Trazabilidad.",
+    director_comercial: "Acceso total comercial y gerencial: CRM, Pre-venta, Proyectos, aprueba compras y registra Clientes y Proveedores en Terceros.",
+    jefe_comercial: "Administra todo el CRM y Pre-venta, consulta Suministros en solo lectura y registra Clientes en Terceros.",
+    comercial: "Solo ve y gestiona sus propias oportunidades del CRM; consulta Suministros en solo lectura; registra Clientes en Terceros.",
     preventa: "Solo ve sus ofertas asignadas en Pre-venta (y carga documentación al ganar); registra Clientes en Terceros.",
-    director_proyectos: "Crea/asigna/modifica proyectos, aprueba compras, ve facturación y registra Contratistas en Terceros.",
-    proyectos: "Modifica solo sus proyectos asignados; consulta compras/facturación en solo lectura y registra Contratistas en Terceros.",
-    jefe_compras: "Gestiona solicitudes, comparativos, órdenes de compra, suministros, consulta facturación y registra Proveedores en Terceros.",
+    director_proyectos: "Crea/asigna/modifica proyectos, aprueba compras, ve facturación y registra Contratistas y Proveedores en Terceros.",
+    proyectos: "Modifica solo sus proyectos asignados; consulta Compras y Facturación en solo lectura y registra Contratistas en Terceros.",
+    jefe_compras: "Gestiona solicitudes, comparativos, órdenes de compra, suministros, consulta facturación y registra Proveedores en Terceros (sin acceso a Proyectos).",
     compras: "Gestiona solicitudes, comparativos, órdenes de compra, suministros y registra Proveedores en Terceros.",
   };
 
@@ -242,6 +246,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       imprevistos_pct: Number(document.getElementById("param-imprevistos").value || 0),
       utilidad_pct: Number(document.getElementById("param-utilidad").value || 0),
     };
+    if (typeof validarPorcentaje === "function") {
+      for (const [k, v] of Object.entries(valor)) {
+        const chk = validarPorcentaje(v, { min: 0, max: 100, obligatorio: true });
+        if (!chk.ok) {
+          if (btn) btn.disabled = false;
+          return mostrarAviso(`El parámetro ${k} debe estar entre 0 y 100%.`, "error");
+        }
+      }
+    }
 
     try {
       localStorage.setItem("pctronic_parametros_generales", JSON.stringify(valor));
