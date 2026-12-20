@@ -172,12 +172,12 @@ const ROLES_CONFIG = {
   ),
   comercial: construirRolConfig(
     "Comercial",
-    ["dashboard", "crm", "terceros"],
+    ["dashboard", "crm", "facturacion", "terceros"],
     false
   ),
   preventa: construirRolConfig(
     "Preventa / Ofertas",
-    ["dashboard", "ofertas", "terceros"],
+    ["dashboard", "ofertas", "facturacion", "terceros"],
     false
   ),
   director_proyectos: construirRolConfig(
@@ -197,7 +197,7 @@ const ROLES_CONFIG = {
   ),
   compras: construirRolConfig(
     "Compras",
-    ["dashboard", "compras", "suministros", "terceros"],
+    ["dashboard", "compras", "suministros", "facturacion", "terceros"],
     false
   ),
 };
