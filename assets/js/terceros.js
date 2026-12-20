@@ -6,6 +6,61 @@
 (async () => {
   await window.pctronicReady;
 
+  const rolInfo = window.PCT_ROL_INFO || {};
+  const esSuperUsuario = Boolean(rolInfo.esSuperUsuario);
+  const puedeRegistrarClientes = Boolean(rolInfo.puedeRegistrarClientes);
+  const puedeRegistrarProveedores = Boolean(rolInfo.puedeRegistrarProveedores);
+  const puedeRegistrarContratistas = Boolean(rolInfo.puedeRegistrarContratistas);
+  const puedeCrearTerceros = Boolean(rolInfo.puedeCrearTerceros);
+  const puedeEliminar = Boolean(rolInfo.puedeEliminar);
+
+  function tiposPermitidosTexto() {
+    const tipos = [];
+    if (puedeRegistrarClientes) tipos.push("Clientes");
+    if (puedeRegistrarProveedores) tipos.push("Proveedores");
+    if (puedeRegistrarContratistas) tipos.push("Contratistas");
+    return tipos;
+  }
+
+  function puedeEditarTercero(t) {
+    if (!t) return false;
+    return (
+      esSuperUsuario ||
+      (Boolean(t.es_cliente) && puedeRegistrarClientes) ||
+      (Boolean(t.es_proveedor) && puedeRegistrarProveedores) ||
+      (Boolean(t.es_contratista) && puedeRegistrarContratistas)
+    );
+  }
+
+  function configurarEstadoCheckboxRol(chk, permitido) {
+    if (!chk) return;
+    chk.disabled = !permitido;
+    const label = chk.closest("label");
+    if (label) {
+      label.classList.toggle("opacity-50", !permitido);
+      label.classList.toggle("cursor-not-allowed", !permitido);
+      label.classList.toggle("cursor-pointer", permitido);
+      label.title = permitido ? "" : "Tu área no tiene permiso para modificar este tipo de tercero.";
+    }
+  }
+
+  if (!puedeCrearTerceros) {
+    document.getElementById("btn-nuevo")?.classList.add("hidden");
+  }
+  if (!esSuperUsuario) {
+    document.getElementById("btn-sincronizar")?.classList.add("hidden");
+    const mainEl = document.querySelector("main");
+    if (mainEl) {
+      const permitidos = tiposPermitidosTexto();
+      const banner = document.createElement("div");
+      banner.className = "rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-medium text-blue-900";
+      banner.textContent = permitidos.length
+        ? `Permisos por área: tu rol solo puede registrar y editar terceros de tipo ${permitidos.join(", ")}. Los demás tipos están en modo consulta.`
+        : "Modo solo lectura: tu rol puede consultar Terceros, pero no registrar ni editar registros.";
+      mainEl.insertBefore(banner, mainEl.firstChild);
+    }
+  }
+
   let cache = [];
   let filtroTipo = "todos";
   let editandoId = null;
@@ -37,6 +92,12 @@
   chkContratista.addEventListener("change", actualizarSeccionesCondicionales);
 
   function abrirModal(tercero = null) {
+    if (tercero && !puedeEditarTercero(tercero)) {
+      return mostrarAviso("Tu área no tiene permiso para editar este tercero.", "error");
+    }
+    if (!tercero && !puedeCrearTerceros) {
+      return mostrarAviso("Tu rol no tiene permiso para registrar terceros.", "error");
+    }
     editandoId = tercero ? tercero.id : null;
     document.getElementById("modal-titulo").textContent = tercero ? "Editar tercero" : "Nuevo tercero";
     document.getElementById("t-nombre").value = tercero?.nombre || "";
@@ -44,9 +105,20 @@
     document.getElementById("t-telefono").value = tercero?.telefono || "";
     document.getElementById("t-email").value = tercero?.email || "";
     document.getElementById("t-direccion").value = tercero?.direccion || "";
-    chkCliente.checked = !!tercero?.es_cliente;
-    chkProveedor.checked = !!tercero?.es_proveedor;
-    chkContratista.checked = !!tercero?.es_contratista;
+
+    const permitidos = tiposPermitidosTexto();
+    if (tercero) {
+      chkCliente.checked = !!tercero.es_cliente;
+      chkProveedor.checked = !!tercero.es_proveedor;
+      chkContratista.checked = !!tercero.es_contratista;
+    } else {
+      chkCliente.checked = permitidos.length === 1 && puedeRegistrarClientes;
+      chkProveedor.checked = permitidos.length === 1 && puedeRegistrarProveedores;
+      chkContratista.checked = permitidos.length === 1 && puedeRegistrarContratistas;
+    }
+    configurarEstadoCheckboxRol(chkCliente, puedeRegistrarClientes);
+    configurarEstadoCheckboxRol(chkProveedor, puedeRegistrarProveedores);
+    configurarEstadoCheckboxRol(chkContratista, puedeRegistrarContratistas);
 
     const categoriasExistentes = cache.map((t) => t.categoria).filter(Boolean);
     asignarValorCategoriaProveedor(selCategoria, tercero?.categoria || "", inputCategoriaOtra, categoriasExistentes);
@@ -263,7 +335,7 @@
     const { data, error } = await window.sb.from("terceros").select("*").order("nombre");
     if (error) return manejarError(error, "No se pudo cargar los terceros");
     cache = data || [];
-    if (intentarSyncInicial && cache.length === 0) {
+    if (intentarSyncInicial && cache.length === 0 && esSuperUsuario) {
       await sincronizarExistentes(true);
       return;
     }
@@ -289,7 +361,6 @@
   function render() {
     const lista = filtrar();
     const tbody = document.getElementById("tabla-terceros");
-    const puedeEliminar = !!window.PCT_ROL_INFO?.puedeEliminar;
 
     tbody.innerHTML = lista.length
       ? lista
@@ -322,7 +393,7 @@
             </td>
             <td class="px-4 py-3 text-xs text-gray-600">${detalles.join(" · ") || "—"}</td>
             <td class="px-4 py-3 text-right whitespace-nowrap" onclick="event.stopPropagation()">
-              <button type="button" data-editar="${t.id}" class="rounded px-2 py-1 text-xs font-medium text-primary hover:bg-blue-50">Editar</button>
+              ${puedeEditarTercero(t) ? `<button type="button" data-editar="${t.id}" class="rounded px-2 py-1 text-xs font-medium text-primary hover:bg-blue-50">Editar</button>` : `<span class="text-[11px] text-gray-400">Solo lectura</span>`}
               ${puedeEliminar ? `<button type="button" data-eliminar="${t.id}" class="rounded px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50">Eliminar</button>` : ""}
             </td>
           </tr>`;
@@ -354,10 +425,35 @@
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const existente = editandoId ? cache.find((x) => x.id === editandoId) : null;
+    if (existente && !puedeEditarTercero(existente)) {
+      return mostrarAviso("Tu área no tiene permiso para editar este tercero.", "error");
+    }
+    if (!existente && !puedeCrearTerceros) {
+      return mostrarAviso("Tu rol no tiene permiso para registrar terceros.", "error");
+    }
+
     const nombre = document.getElementById("t-nombre").value.trim();
     if (!nombre) return mostrarAviso("El nombre es obligatorio", "error");
-    if (!chkCliente.checked && !chkProveedor.checked && !chkContratista.checked) {
+
+    // Conservar flags existentes de tipos que el área actual no puede modificar
+    const esClienteFinal = puedeRegistrarClientes ? chkCliente.checked : Boolean(existente?.es_cliente);
+    const esProveedorFinal = puedeRegistrarProveedores ? chkProveedor.checked : Boolean(existente?.es_proveedor);
+    const esContratistaFinal = puedeRegistrarContratistas ? chkContratista.checked : Boolean(existente?.es_contratista);
+
+    if (!esClienteFinal && !esProveedorFinal && !esContratistaFinal) {
       return mostrarAviso("Selecciona al menos un rol (Cliente, Proveedor o Contratista)", "error");
+    }
+    if (!existente) {
+      if (esClienteFinal && !puedeRegistrarClientes) {
+        return mostrarAviso("Solo el área comercial puede registrar clientes.", "error");
+      }
+      if (esProveedorFinal && !puedeRegistrarProveedores) {
+        return mostrarAviso("Solo el área de compras puede registrar proveedores.", "error");
+      }
+      if (esContratistaFinal && !puedeRegistrarContratistas) {
+        return mostrarAviso("Solo el área de proyectos puede registrar contratistas.", "error");
+      }
     }
 
     const pctRet = Number(document.getElementById("t-porcentaje-retencion").value || 0);
@@ -373,16 +469,15 @@
       return mostrarAviso("El monto mínimo de retención debe ser mayor o igual a 0", "error");
     }
 
-    const existente = editandoId ? cache.find((x) => x.id === editandoId) : null;
     const payload = {
       nombre,
       identificacion: document.getElementById("t-identificacion").value.trim() || null,
       telefono: document.getElementById("t-telefono").value.trim() || null,
       email: document.getElementById("t-email").value.trim() || null,
       direccion: document.getElementById("t-direccion").value.trim() || null,
-      es_cliente: chkCliente.checked,
-      es_proveedor: chkProveedor.checked,
-      es_contratista: chkContratista.checked,
+      es_cliente: esClienteFinal,
+      es_proveedor: esProveedorFinal,
+      es_contratista: esContratistaFinal,
       categoria: leerValorCategoriaProveedor(selCategoria, inputCategoriaOtra),
       aplica_retencion: document.getElementById("t-aplica-retencion").checked,
       porcentaje_retencion: pctRet,
@@ -398,8 +493,8 @@
     };
 
     try {
-      // Sincronizar con tablas legacy (clientes, proveedores, contratistas)
-      if (payload.es_cliente) {
+      // Sincronizar con tablas legacy solo cuando el área actual tiene permiso sobre esa tabla
+      if (payload.es_cliente && puedeRegistrarClientes) {
         const cliData = { nombre: payload.nombre, nit: payload.identificacion, notas: payload.notas };
         if (payload.cliente_id) {
           const { error } = await window.sb.from("clientes").update(cliData).eq("id", payload.cliente_id);
@@ -411,7 +506,7 @@
         }
       }
 
-      if (payload.es_proveedor) {
+      if (payload.es_proveedor && puedeRegistrarProveedores) {
         const provData = {
           nombre: payload.nombre,
           nit: payload.identificacion,
@@ -432,7 +527,7 @@
         }
       }
 
-      if (payload.es_contratista) {
+      if (payload.es_contratista && puedeRegistrarContratistas) {
         const contData = {
           nombre: payload.nombre,
           especialidad: payload.especialidad,

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32x32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/img/apple-touch-icon.png" />
+  <!-- Open Graph / Compartir en Redes Sociales (WhatsApp, LinkedIn, Facebook) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Pctronic · Sistema de Gestión y CRM" />
+  <meta property="og:description" content="Plataforma de gestión de proyectos, cotizaciones, CRM comercial y avance de obra para Pctronic Seguridad Electrónica." />
+  <meta property="og:image" content="https://pctronic-gestion-de-proyectos.vercel.app/assets/img/og-preview.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:url" content="https://pctronic-gestion-de-proyectos.vercel.app" />
+  <!-- Twitter Cards -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Pctronic · Sistema de Gestión y CRM" />
+  <meta name="twitter:description" content="Plataforma de proyectos, cotizaciones y CRM comercial para Pctronic Seguridad Electrónica." />
+  <meta name="twitter:image" content="https://pctronic-gestion-de-proyectos.vercel.app/assets/img/og-preview.png" />
+
+<title>Trazabilidad · Pctronic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/tailwind.min.css?v=2.3" />
+<link rel="stylesheet" href="assets/css/styles.css" />
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" integrity="sha384-YieCqqg9gQufX7+5HcFvCEg/n3KUEdl8/Jb+A6J0npf1mB740VayvwKjTrtCeUoy" crossorigin="anonymous"></script>
+<script defer src="assets/js/config.js"></script>
+<script defer src="assets/js/supabaseClient.js"></script>
+<script defer src="assets/js/util.js?v=2.3"></script>
+</head>
+<body data-page="auditoria" data-title="Trazabilidad" class="font-display bg-gray-50 text-gray-900 antialiased">
+
+<div id="app-sidebar"></div>
+<div class="lg:pl-64">
+  <div id="app-topbar"></div>
+
+  <main class="p-6 space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-bold text-gray-900">Trazabilidad de Cambios</h1>
+        <p class="text-xs text-gray-500 mt-0.5">
+          Registro automático e inmutable de todas las creaciones, ediciones y eliminaciones realizadas en la plataforma.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-refrescar" type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
+          Actualizar
+        </button>
+        <button id="btn-exportar-csv" type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
+          Exportar CSV
+        </button>
+      </div>
+    </div>
+
+    <div id="aviso-migracion" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"></div>
+
+    <!-- KPIs -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="rounded-xl border border-gray-200 bg-white p-4">
+        <p class="text-xs font-medium text-gray-500">Total registros</p>
+        <p id="kpi-total" class="mt-1 text-2xl font-bold text-gray-900 tabular-nums">0</p>
+        <p id="kpi-sub-total" class="text-[11px] text-gray-400">Según filtros actuales</p>
+      </div>
+      <div class="rounded-xl border border-gray-200 bg-white p-4">
+        <p class="text-xs font-medium text-emerald-700">Creaciones (página)</p>
+        <p id="kpi-inserts" class="mt-1 text-2xl font-bold text-emerald-700 tabular-nums">0</p>
+        <p class="text-[11px] text-gray-400">Nuevos registros</p>
+      </div>
+      <div class="rounded-xl border border-gray-200 bg-white p-4">
+        <p class="text-xs font-medium text-blue-700">Ediciones (página)</p>
+        <p id="kpi-updates" class="mt-1 text-2xl font-bold text-blue-700 tabular-nums">0</p>
+        <p class="text-[11px] text-gray-400">Modificaciones</p>
+      </div>
+      <div class="rounded-xl border border-gray-200 bg-white p-4">
+        <p class="text-xs font-medium text-red-700">Eliminaciones (página)</p>
+        <p id="kpi-deletes" class="mt-1 text-2xl font-bold text-red-700 tabular-nums">0</p>
+        <p class="text-[11px] text-gray-400">Registros borrados</p>
+      </div>
+    </div>
+
+    <!-- Filtros -->
+    <div class="rounded-xl border border-gray-200 bg-white p-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        <div class="lg:col-span-2">
+          <label for="f-busqueda" class="block text-[11px] font-semibold text-gray-600 mb-1">Buscar</label>
+          <input id="f-busqueda" type="search" placeholder="Registro, usuario o tabla..."
+            class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
+        </div>
+        <div>
+          <label for="f-usuario" class="block text-[11px] font-semibold text-gray-600 mb-1">Usuario</label>
+          <select id="f-usuario" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary">
+            <option value="">Todos</option>
+          </select>
+        </div>
+        <div>
+          <label for="f-modulo" class="block text-[11px] font-semibold text-gray-600 mb-1">Módulo</label>
+          <select id="f-modulo" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary">
+            <option value="">Todos</option>
+          </select>
+        </div>
+        <div>
+          <label for="f-accion" class="block text-[11px] font-semibold text-gray-600 mb-1">Acción</label>
+          <select id="f-accion" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary">
+            <option value="">Todas</option>
+            <option value="INSERT">Creó</option>
+            <option value="UPDATE">Editó</option>
+            <option value="DELETE">Eliminó</option>
+          </select>
+        </div>
+        <div class="flex items-end gap-2">
+          <button id="btn-filtrar" type="button"
+            class="flex-1 rounded-lg bg-gray-900 px-3 py-2 text-xs font-semibold text-white hover:bg-gray-800">
+            Filtrar
+          </button>
+          <button id="btn-limpiar" type="button"
+            class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+            Limpiar
+          </button>
+        </div>
+        <div>
+          <label for="f-desde" class="block text-[11px] font-semibold text-gray-600 mb-1">Desde</label>
+          <input id="f-desde" type="date" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
+        </div>
+        <div>
+          <label for="f-hasta" class="block text-[11px] font-semibold text-gray-600 mb-1">Hasta</label>
+          <input id="f-hasta" type="date" class="w-full rounded-lg border-gray-300 text-xs focus:border-primary focus:ring-primary" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabla -->
+    <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+          <tr>
+            <th class="px-4 py-3 whitespace-nowrap">Fecha y hora</th>
+            <th class="px-4 py-3">Usuario</th>
+            <th class="px-4 py-3">Acción</th>
+            <th class="px-4 py-3">Módulo / Tabla</th>
+            <th class="px-4 py-3">Registro y campos modificados</th>
+            <th class="px-4 py-3 text-right">Detalle</th>
+          </tr>
+        </thead>
+        <tbody id="tabla-auditoria" aria-live="polite">
+          <tr><td class="px-4 py-8 text-center text-gray-400" colspan="6">Cargando trazabilidad…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Paginación -->
+    <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-gray-600">
+      <p id="pag-info">Mostrando 0 de 0</p>
+      <div class="flex items-center gap-2">
+        <button id="btn-prev" type="button"
+          class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40">
+          Anterior
+        </button>
+        <span id="pag-actual" class="font-semibold text-gray-900">Página 1</span>
+        <button id="btn-next" type="button"
+          class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40">
+          Siguiente
+        </button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Modal de detalle -->
+<div id="modal-detalle" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="modal-detalle-titulo">
+  <div class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+    <div class="flex items-start justify-between gap-3 border-b border-gray-100 px-6 py-4">
+      <div class="min-w-0">
+        <h2 id="modal-detalle-titulo" class="text-base font-bold text-gray-900">Detalle del cambio</h2>
+        <p id="modal-detalle-sub" class="text-xs text-gray-500 mt-0.5"></p>
+      </div>
+      <button id="modal-cerrar" type="button" class="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700" aria-label="Cerrar">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </button>
+    </div>
+    <div id="modal-detalle-body" class="flex-1 overflow-y-auto px-6 py-4 space-y-4"></div>
+    <div class="flex justify-end border-t border-gray-100 px-6 py-3">
+      <button id="modal-btn-cerrar" type="button"
+        class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+        Cerrar
+      </button>
+    </div>
+  </div>
+</div>
+
+<script defer src="assets/js/layout.js?v=2.3"></script>
+<script defer src="assets/js/pages/auditoria-page.js?v=2.3"></script>
+</body>
+</html>

@@ -11,9 +11,68 @@
     return;
   }
 
+  const rolInfo = window.PCT_ROL_INFO || {};
+  const esSuperUsuario = Boolean(rolInfo.esSuperUsuario);
+  const puedeRegistrarClientes = Boolean(rolInfo.puedeRegistrarClientes);
+  const puedeRegistrarProveedores = Boolean(rolInfo.puedeRegistrarProveedores);
+  const puedeRegistrarContratistas = Boolean(rolInfo.puedeRegistrarContratistas);
+  const puedeEliminar = Boolean(rolInfo.puedeEliminar);
+
   let tercero = null;
   let contactos = [];
   let editandoContactoId = null;
+  let puedeEditar = false;
+
+  function puedeEditarTercero(t) {
+    if (!t) return false;
+    return (
+      esSuperUsuario ||
+      (Boolean(t.es_cliente) && puedeRegistrarClientes) ||
+      (Boolean(t.es_proveedor) && puedeRegistrarProveedores) ||
+      (Boolean(t.es_contratista) && puedeRegistrarContratistas)
+    );
+  }
+
+  function configurarEstadoCheckbox(chk, permitido) {
+    if (!chk) return;
+    chk.disabled = !permitido;
+    const label = chk.closest("label");
+    if (label) {
+      label.classList.toggle("opacity-50", !permitido);
+      label.classList.toggle("cursor-not-allowed", !permitido);
+      label.classList.toggle("cursor-pointer", permitido);
+    }
+  }
+
+  function aplicarPermisosDetalle() {
+    puedeEditar = puedeEditarTercero(tercero);
+    const btnGuardar = document.getElementById("btn-guardar-tercero");
+    const btnNuevoC = document.getElementById("btn-nuevo-contacto");
+    const prevBanner = document.getElementById("banner-solo-lectura-tercero");
+    if (prevBanner) prevBanner.remove();
+
+    if (!puedeEditar) {
+      const mainEl = document.querySelector("main");
+      if (mainEl) {
+        const banner = document.createElement("div");
+        banner.id = "banner-solo-lectura-tercero";
+        banner.className = "rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800";
+        banner.textContent = "Modo solo lectura: tu área no tiene permiso para editar este tipo de tercero ni sus contactos.";
+        mainEl.insertBefore(banner, mainEl.firstChild);
+      }
+      document.querySelectorAll("main section:first-of-type input, main section:first-of-type select, main section:first-of-type textarea").forEach((el) => {
+        el.disabled = true;
+      });
+      if (btnGuardar) btnGuardar.classList.add("hidden");
+      if (btnNuevoC) btnNuevoC.classList.add("hidden");
+    } else {
+      configurarEstadoCheckbox(chkCli, puedeRegistrarClientes);
+      configurarEstadoCheckbox(chkProv, puedeRegistrarProveedores);
+      configurarEstadoCheckbox(chkCont, puedeRegistrarContratistas);
+      if (btnGuardar) btnGuardar.classList.remove("hidden");
+      if (btnNuevoC) btnNuevoC.classList.remove("hidden");
+    }
+  }
 
   const chkCli = document.getElementById("d-es-cliente");
   const chkProv = document.getElementById("d-es-proveedor");
@@ -70,12 +129,21 @@
     document.getElementById("d-declarante-renta").checked = !!tercero.es_declarante_renta;
 
     toggleSecciones();
+    aplicarPermisosDetalle();
   }
 
   document.getElementById("btn-guardar-tercero").addEventListener("click", async () => {
+    if (!puedeEditar) {
+      return mostrarAviso("Tu área no tiene permiso para editar este tercero.", "error");
+    }
     const nombre = document.getElementById("d-nombre").value.trim();
     if (!nombre) return mostrarAviso("El nombre es obligatorio", "error");
-    if (!chkCli.checked && !chkProv.checked && !chkCont.checked) {
+
+    const esClienteFinal = puedeRegistrarClientes ? chkCli.checked : Boolean(tercero?.es_cliente);
+    const esProveedorFinal = puedeRegistrarProveedores ? chkProv.checked : Boolean(tercero?.es_proveedor);
+    const esContratistaFinal = puedeRegistrarContratistas ? chkCont.checked : Boolean(tercero?.es_contratista);
+
+    if (!esClienteFinal && !esProveedorFinal && !esContratistaFinal) {
       return mostrarAviso("Debe tener al menos un rol activo", "error");
     }
 
@@ -99,9 +167,9 @@
       email: document.getElementById("d-email").value.trim() || null,
       direccion: document.getElementById("d-direccion").value.trim() || null,
       notas: document.getElementById("d-notas").value.trim() || null,
-      es_cliente: chkCli.checked,
-      es_proveedor: chkProv.checked,
-      es_contratista: chkCont.checked,
+      es_cliente: esClienteFinal,
+      es_proveedor: esProveedorFinal,
+      es_contratista: esContratistaFinal,
       categoria: leerValorCategoriaProveedor(selCategoria, inputCategoriaOtra),
       aplica_retencion: document.getElementById("d-aplica-retencion").checked,
       porcentaje_retencion: pctRet,
@@ -116,7 +184,7 @@
     };
 
     try {
-      if (payload.es_cliente) {
+      if (payload.es_cliente && puedeRegistrarClientes) {
         const cliData = { nombre: payload.nombre, nit: payload.identificacion, notas: payload.notas };
         if (payload.cliente_id) {
           const { error } = await window.sb.from("clientes").update(cliData).eq("id", payload.cliente_id);
@@ -127,7 +195,7 @@
           payload.cliente_id = data.id;
         }
       }
-      if (payload.es_proveedor) {
+      if (payload.es_proveedor && puedeRegistrarProveedores) {
         const provData = {
           nombre: payload.nombre,
           nit: payload.identificacion,
@@ -147,7 +215,7 @@
           payload.proveedor_id = data.id;
         }
       }
-      if (payload.es_contratista) {
+      if (payload.es_contratista && puedeRegistrarContratistas) {
         const contData = {
           nombre: payload.nombre,
           especialidad: payload.especialidad,
@@ -196,7 +264,10 @@
     editandoContactoId = null;
   }
 
-  document.getElementById("btn-nuevo-contacto").addEventListener("click", () => abrirModalContacto(null));
+  document.getElementById("btn-nuevo-contacto").addEventListener("click", () => {
+    if (!puedeEditar) return mostrarAviso("Tu área no tiene permiso para agregar contactos a este tercero.", "error");
+    abrirModalContacto(null);
+  });
   document.getElementById("c-cancelar").addEventListener("click", cerrarModalContacto);
 
   async function cargarContactos() {
@@ -219,8 +290,8 @@
             <td class="px-4 py-3 text-gray-600">${escapeHtml(c.telefono || "—")}</td>
             <td class="px-4 py-3 text-gray-600">${escapeHtml(c.email || "—")}</td>
             <td class="px-4 py-3 text-right whitespace-nowrap">
-              <button type="button" data-edit-c="${c.id}" class="rounded px-2 py-1 text-xs font-medium text-primary hover:bg-blue-50">Editar</button>
-              <button type="button" data-del-c="${c.id}" class="rounded px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50">Eliminar</button>
+              ${puedeEditar ? `<button type="button" data-edit-c="${c.id}" class="rounded px-2 py-1 text-xs font-medium text-primary hover:bg-blue-50">Editar</button>` : ""}
+              ${puedeEditar && puedeEliminar ? `<button type="button" data-del-c="${c.id}" class="rounded px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50">Eliminar</button>` : ""}
             </td>
           </tr>`
           )
@@ -246,6 +317,7 @@
   });
 
   document.getElementById("c-guardar").addEventListener("click", async () => {
+    if (!puedeEditar) return mostrarAviso("Tu área no tiene permiso para editar contactos de este tercero.", "error");
     const nombre = document.getElementById("c-nombre").value.trim();
     if (!nombre) return mostrarAviso("El nombre del contacto es obligatorio", "error");
     const payload = {

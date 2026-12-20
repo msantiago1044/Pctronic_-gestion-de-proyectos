@@ -479,3 +479,51 @@ test("proy/core.js: PCT.avanceFisico excluye ítems marcados con medible_avance 
     PCT.estado.ejec = prevEjec;
   }
 });
+
+test("sql/migracion_2026-12_auditoria_terceros.sql: define auditoría global y permisos por área en terceros", () => {
+  const sqlPath = path.join(ROOT, "sql/migracion_2026-12_auditoria_terceros.sql");
+  const sql = fs.readFileSync(sqlPath, "utf8");
+  assert.match(sql, /create table if not exists public\.auditoria_cambios/i);
+  assert.match(sql, /create or replace function public\.fn_auditar_cambio\(\)/i);
+  assert.match(sql, /create or replace function public\.puede_registrar_clientes\(\)/i);
+  assert.match(sql, /create or replace function public\.puede_registrar_contratistas\(\)/i);
+  assert.match(sql, /create or replace function public\.puede_registrar_proveedores\(\)/i);
+  assert.match(sql, /create trigger trg_terceros_validar_roles_area/i);
+});
+
+test("layout.js: auditoria solo en super_usuario/directivo y facturacion en los 10 roles", () => {
+  const layoutCode = fs.readFileSync(path.join(ROOT, "assets/js/layout.js"), "utf8");
+  const m = layoutCode.match(/const ROLES_CONFIG = \{[\s\S]*?\r?\n\};\s*\r?\n\s*window\.PCT_ROLES_CONFIG = ROLES_CONFIG;/);
+  assert.ok(m, "Debe encontrarse ROLES_CONFIG en layout.js");
+  const rolCtx = {
+    window: {},
+    MODULOS_CATALOGO: {},
+    expandirModulos: () => ({ pages: [], files: [] }),
+  };
+  vm.createContext(rolCtx);
+  const fnMatch = layoutCode.match(/function construirRolConfig[\s\S]*?\n\}/);
+  assert.ok(fnMatch, "Debe encontrarse construirRolConfig en layout.js");
+  vm.runInContext(`${fnMatch[0]}\n${m[0]}`, rolCtx);
+
+  const rolesCfg = rolCtx.window.PCT_ROLES_CONFIG;
+  const roleKeys = Object.keys(rolesCfg);
+  assert.equal(roleKeys.length, 10, `Se esperaban 10 roles y se encontraron ${roleKeys.length}`);
+
+  for (const key of roleKeys) {
+    assert.ok(
+      rolesCfg[key].modulos.includes("facturacion"),
+      `El rol ${key} debe incluir el módulo facturacion`
+    );
+    if (key === "super_usuario" || key === "directivo") {
+      assert.ok(
+        rolesCfg[key].modulos.includes("auditoria"),
+        `El rol ${key} debe incluir el módulo auditoria`
+      );
+    } else {
+      assert.ok(
+        !rolesCfg[key].modulos.includes("auditoria"),
+        `El rol ${key} no debe incluir el módulo auditoria`
+      );
+    }
+  }
+});

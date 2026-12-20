@@ -12,6 +12,21 @@
   await window.pctronicReady;
 
   const cfg = window.DETALLE_CONFIG;
+  const rolInfo = window.PCT_ROL_INFO || {};
+  const PERMISOS_PADRE = {
+    clientes: {
+      ok: Boolean(rolInfo.puedeRegistrarClientes),
+      msg: "Modo solo lectura: solo el área comercial o el Super Usuario puede editar clientes y sus contactos.",
+    },
+    proveedores: {
+      ok: Boolean(rolInfo.puedeRegistrarProveedores),
+      msg: "Modo solo lectura: solo el área de compras o el Super Usuario puede editar proveedores y sus contactos.",
+    },
+  };
+  const reglaPadre = PERMISOS_PADRE[cfg?.tablaPadre];
+  const puedeEscribir = reglaPadre ? reglaPadre.ok : true;
+  const puedeEliminar = Boolean(rolInfo.puedeEliminar);
+
   const id = qs("id");
   let padre = null;
   let contactos = [];
@@ -20,6 +35,26 @@
   if (!id) {
     window.location.href = cfg.volverHref;
     return;
+  }
+
+  if (!puedeEscribir) {
+    const mainEl = document.querySelector("main");
+    if (mainEl) {
+      const banner = document.createElement("div");
+      banner.className = "rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800";
+      banner.textContent = reglaPadre?.msg || "Modo solo lectura.";
+      mainEl.insertBefore(banner, mainEl.firstChild);
+    }
+    document.getElementById("btn-guardar-padre")?.classList.add("hidden");
+    document.getElementById("btn-nuevo-contacto")?.classList.add("hidden");
+    ["campo-padre-nombre", "campo-padre-nit", "campo-padre-notas"].forEach((elId) => {
+      const el = document.getElementById(elId);
+      if (el) el.disabled = true;
+    });
+    if (cfg.campoExtra) {
+      const extraEl = document.getElementById(`campo-padre-${cfg.campoExtra.key}`);
+      if (extraEl) extraEl.disabled = true;
+    }
   }
 
   async function cargarPadre() {
@@ -69,12 +104,20 @@
           <td class="px-4 py-3">${escapeHtml(c.telefono || "—")}</td>
           <td class="px-4 py-3">${escapeHtml(c.email || "—")}</td>
           <td class="px-4 py-3 text-right whitespace-nowrap">
-            <button class="btn-editar-contacto text-gray-400 hover:text-primary" data-id="${c.id}" title="Editar">
-              <span class="material-symbols-outlined text-[18px]">edit</span>
-            </button>
-            <button class="btn-borrar-contacto text-gray-400 hover:text-red-600" data-id="${c.id}" title="Borrar">
-              <span class="material-symbols-outlined text-[18px]">delete</span>
-            </button>
+            ${
+              puedeEscribir
+                ? `<button class="btn-editar-contacto text-gray-400 hover:text-primary" data-id="${c.id}" title="Editar">
+                    <span class="material-symbols-outlined text-[18px]">edit</span>
+                  </button>
+                  ${
+                    puedeEliminar
+                      ? `<button class="btn-borrar-contacto text-gray-400 hover:text-red-600" data-id="${c.id}" title="Borrar">
+                          <span class="material-symbols-outlined text-[18px]">delete</span>
+                        </button>`
+                      : ""
+                  }`
+                : ""
+            }
           </td>
         </tr>`
           )
@@ -114,10 +157,14 @@
     document.getElementById("modal-contacto").classList.remove("flex");
   }
 
-  document.getElementById("btn-nuevo-contacto").addEventListener("click", () => abrirModalContacto(null));
+  document.getElementById("btn-nuevo-contacto").addEventListener("click", () => {
+    if (!puedeEscribir) return mostrarAviso(reglaPadre?.msg || "Sin permisos de escritura.", "error");
+    abrirModalContacto(null);
+  });
   document.getElementById("modal-contacto-cancelar").addEventListener("click", cerrarModalContacto);
 
   document.getElementById("modal-contacto-guardar").addEventListener("click", async () => {
+    if (!puedeEscribir) return mostrarAviso(reglaPadre?.msg || "Sin permisos de escritura.", "error");
     const nombre = document.getElementById("campo-contacto-nombre").value.trim();
     if (!nombre) return mostrarAviso("El nombre del contacto es obligatorio", "error");
     const payload = {
@@ -139,6 +186,7 @@
   });
 
   document.getElementById("btn-guardar-padre").addEventListener("click", async () => {
+    if (!puedeEscribir) return mostrarAviso(reglaPadre?.msg || "Sin permisos de escritura.", "error");
     const payload = {
       nombre: document.getElementById("campo-padre-nombre").value.trim(),
       nit: document.getElementById("campo-padre-nit").value.trim() || null,

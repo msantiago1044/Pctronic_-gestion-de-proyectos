@@ -31,13 +31,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     facturacion: { key: "facturacion", label: "Facturación", icon: "receipt_long" },
     terceros: { key: "terceros", label: "Terceros (Clientes/Prov./Contratistas)", icon: "groups" },
     empresas: { key: "empresas", label: "Empresas", icon: "domain" },
+    auditoria: { key: "auditoria", label: "Trazabilidad", icon: "history" },
     suministros: { key: "suministros", label: "Suministros / Servicios", icon: "inventory_2" },
     usuarios: { key: "usuarios", label: "Usuarios", icon: "manage_accounts" },
   };
 
   const CATALOGO = window.PCT_MODULOS_CATALOGO || MODULOS_FALLBACK;
   const MODULOS_LISTA = Object.values(CATALOGO);
-  const MODULOS_ASIGNABLES = MODULOS_LISTA.filter((m) => m.key !== "usuarios" && m.key !== "configuracion");
+  const MODULOS_ASIGNABLES = MODULOS_LISTA.filter((m) => m.key !== "usuarios" && m.key !== "configuracion" && m.key !== "auditoria");
 
   const ROLES_CFG = window.PCT_ROLES_CONFIG || {};
 
@@ -324,7 +325,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (!usuario) return;
       const seleccionados = [...tbody.querySelectorAll(`.chk-modulo[data-user-id="${uid}"]:checked`)]
         .map((chk) => chk.value)
-        .filter((k) => k !== "usuarios");
+        .filter((k) => k !== "usuarios" && k !== "configuracion" && k !== "auditoria");
       if (!seleccionados.length) {
         mostrarAviso("Selecciona al menos un módulo visible para este usuario.", "error");
         return;

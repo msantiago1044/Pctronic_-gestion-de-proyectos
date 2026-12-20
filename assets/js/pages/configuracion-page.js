@@ -156,16 +156,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Tab 2: Empresas, Usuarios y Matriz de Roles
   // --------------------------------------------------------------------------
   const REGLAS_ROL = {
-    super_usuario: "Acceso total, configuración global, empresas, usuarios y borrado.",
-    directivo: "Lectura global (CRM y Ofertas en solo lectura) + aprueba compras y reasigna coordinadores.",
-    director_comercial: "Acceso total comercial y gerencial: CRM, Pre-venta, Proyectos y aprueba compras.",
-    jefe_comercial: "Administra todo el CRM y Pre-venta, ve todas las tarjetas y filtra por comercial.",
-    comercial: "Solo ve y gestiona sus propias oportunidades del CRM; sin acceso a Pre-venta.",
-    preventa: "Solo ve sus ofertas asignadas en Pre-venta (y carga documentación al ganar).",
-    director_proyectos: "Crea/asigna/modifica proyectos, aprueba compras y ve facturación.",
-    proyectos: "Modifica solo sus proyectos asignados; consulta compras y facturación en solo lectura.",
-    jefe_compras: "Gestiona solicitudes, comparativos, órdenes de compra, suministros y consulta facturación.",
-    compras: "Gestiona solicitudes, comparativos, órdenes de compra y suministros.",
+    super_usuario: "Acceso total, configuración global, empresas, usuarios, trazabilidad, todos los terceros y borrado.",
+    directivo: "Lectura global (incluye Trazabilidad; CRM, Ofertas y Terceros en solo lectura) + aprueba compras y reasigna coordinadores.",
+    director_comercial: "Acceso total comercial y gerencial: CRM, Pre-venta, Proyectos, aprueba compras y registra Clientes en Terceros.",
+    jefe_comercial: "Administra todo el CRM y Pre-venta, ve todas las tarjetas, filtra por comercial y registra Clientes en Terceros.",
+    comercial: "Solo ve y gestiona sus propias oportunidades del CRM; sin acceso a Pre-venta; registra Clientes en Terceros.",
+    preventa: "Solo ve sus ofertas asignadas en Pre-venta (y carga documentación al ganar); registra Clientes en Terceros.",
+    director_proyectos: "Crea/asigna/modifica proyectos, aprueba compras, ve facturación y registra Contratistas en Terceros.",
+    proyectos: "Modifica solo sus proyectos asignados; consulta compras/facturación en solo lectura y registra Contratistas en Terceros.",
+    jefe_compras: "Gestiona solicitudes, comparativos, órdenes de compra, suministros, consulta facturación y registra Proveedores en Terceros.",
+    compras: "Gestiona solicitudes, comparativos, órdenes de compra, suministros y registra Proveedores en Terceros.",
   };
 
   function renderMatrizRoles() {

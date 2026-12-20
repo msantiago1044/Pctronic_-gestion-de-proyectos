@@ -76,6 +76,14 @@ const MODULOS_CATALOGO = {
     pages: ["empresas"],
     files: ["empresas.html"],
   },
+  auditoria: {
+    key: "auditoria",
+    label: "Trazabilidad",
+    icon: "history",
+    defaultHref: "auditoria.html",
+    pages: ["auditoria"],
+    files: ["auditoria.html"],
+  },
   suministros: {
     key: "suministros",
     label: "Suministros / Servicios",
@@ -121,6 +129,7 @@ const NAV_ITEMS = [
   { page: "facturacion", href: "facturacion.html", icon: "receipt_long", label: "Facturación" },
   { page: "terceros", href: "terceros.html", icon: "groups", label: "Terceros" },
   { page: "empresas", href: "empresas.html", icon: "domain", label: "Empresas" },
+  { page: "auditoria", href: "auditoria.html", icon: "history", label: "Trazabilidad" },
 ];
 
 const NAV_ITEMS_ADMIN = [
@@ -152,12 +161,12 @@ function construirRolConfig(label, modulos, admin = false) {
 const ROLES_CONFIG = {
   super_usuario: construirRolConfig(
     "Super Usuario",
-    ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "suministros", "usuarios", "configuracion"],
+    ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "auditoria", "suministros", "usuarios", "configuracion"],
     true
   ),
   directivo: construirRolConfig(
     "Directivo",
-    ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "suministros"],
+    ["dashboard", "proyectos", "crm", "ofertas", "compras", "facturacion", "terceros", "empresas", "auditoria", "suministros"],
     false
   ),
   director_comercial: construirRolConfig(
@@ -958,6 +967,13 @@ async function inicializarApp() {
     puedeVerTodasOfertas: ["super_usuario", "directivo", "director_comercial", "jefe_comercial"].includes(rolNorm),
     puedeEditarOfertas: ["super_usuario", "director_comercial", "jefe_comercial", "preventa"].includes(rolNorm),
     puedeGestionarEmpresas: rolNorm === "super_usuario",
+    puedeVerAuditoria: esSuperUsuario || esDirectivo,
+    puedeRegistrarClientes: ["super_usuario", "director_comercial", "jefe_comercial", "comercial", "preventa"].includes(rolNorm),
+    puedeRegistrarContratistas: ["super_usuario", "director_proyectos", "proyectos"].includes(rolNorm),
+    puedeRegistrarProveedores: ["super_usuario", "jefe_compras", "compras"].includes(rolNorm),
+    puedeCrearTerceros:
+      esSuperUsuario ||
+      ["director_comercial", "jefe_comercial", "comercial", "preventa", "director_proyectos", "proyectos", "jefe_compras", "compras"].includes(rolNorm),
     comprasSoloLectura: rolNorm === "proyectos",
   };
 
@@ -966,14 +982,17 @@ async function inicializarApp() {
   const archivoActual = (window.location.pathname.split("/").pop() || "").toLowerCase();
   const esArchivoLibre = ["perfil.html", "index.html", "login.html", ""].includes(archivoActual);
   const esPaginaAdmin = page === "usuarios" || archivoActual === "usuarios.html" || page === "configuracion" || archivoActual === "configuracion.html";
+  const esPaginaAuditoria = page === "auditoria" || archivoActual === "auditoria.html";
   const esComercialResumenProyecto = rolNorm === "comercial" && archivoActual === "proyecto-detalle.html";
   const paginaPermitida = esPaginaAdmin
     ? Boolean(rolCfg.admin)
-    : esComercialResumenProyecto ||
-      paginasLibres.has(page) ||
-      esArchivoLibre ||
-      allowedPages.includes(page) ||
-      (archivoActual && allowedFiles.includes(archivoActual));
+    : esPaginaAuditoria
+      ? Boolean(esSuperUsuario || esDirectivo)
+      : esComercialResumenProyecto ||
+        paginasLibres.has(page) ||
+        esArchivoLibre ||
+        allowedPages.includes(page) ||
+        (archivoActual && allowedFiles.includes(archivoActual));
 
   if (!paginaPermitida) {
     document.body.style.display = "none";

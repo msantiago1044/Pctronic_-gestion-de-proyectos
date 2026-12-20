@@ -8,8 +8,28 @@
   await window.pctronicReady;
 
   const cfg = window.CATALOGO_CONFIG;
-  const esEmpresas = cfg?.tabla === "empresas";
-  const puedeEscribir = !esEmpresas || Boolean(window.PCT_ROL_INFO?.puedeGestionarEmpresas);
+  const rolInfo = window.PCT_ROL_INFO || {};
+  const PERMISOS_TABLA = {
+    empresas: {
+      ok: Boolean(rolInfo.puedeGestionarEmpresas),
+      msg: "Modo solo lectura: solo el Super Usuario puede crear, editar o eliminar empresas.",
+    },
+    clientes: {
+      ok: Boolean(rolInfo.puedeRegistrarClientes),
+      msg: "Modo solo lectura: solo el área comercial o el Super Usuario puede registrar o editar clientes.",
+    },
+    proveedores: {
+      ok: Boolean(rolInfo.puedeRegistrarProveedores),
+      msg: "Modo solo lectura: solo el área de compras o el Super Usuario puede registrar o editar proveedores.",
+    },
+    contratistas: {
+      ok: Boolean(rolInfo.puedeRegistrarContratistas),
+      msg: "Modo solo lectura: solo el área de proyectos o el Super Usuario puede registrar o editar contratistas.",
+    },
+  };
+  const reglaTabla = PERMISOS_TABLA[cfg?.tabla];
+  const puedeEscribir = reglaTabla ? reglaTabla.ok : true;
+  const puedeEliminar = Boolean(rolInfo.puedeEliminar);
   let cache = [];
   let editandoId = null;
 
@@ -20,7 +40,7 @@
     if (mainEl) {
       const banner = document.createElement("div");
       banner.className = "rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800";
-      banner.textContent = "Modo solo lectura: solo el Super Usuario puede crear, editar o eliminar empresas.";
+      banner.textContent = reglaTabla?.msg || "Modo solo lectura.";
       mainEl.insertBefore(banner, mainEl.firstChild);
     }
   }
@@ -94,9 +114,13 @@
                 ? `<button class="btn-editar text-gray-400 hover:text-primary" data-id="${f.id}" title="Editar">
                     <span class="material-symbols-outlined text-[18px]">edit</span>
                   </button>
-                  <button class="btn-borrar text-gray-400 hover:text-red-600" data-id="${f.id}" title="Borrar">
-                    <span class="material-symbols-outlined text-[18px]">delete</span>
-                  </button>`
+                  ${
+                    puedeEliminar
+                      ? `<button class="btn-borrar text-gray-400 hover:text-red-600" data-id="${f.id}" title="Borrar">
+                          <span class="material-symbols-outlined text-[18px]">delete</span>
+                        </button>`
+                      : ""
+                  }`
                 : ""
             }
           </td>
@@ -206,7 +230,7 @@
   }
 
   function abrirModal(registro) {
-    if (!puedeEscribir) return mostrarAviso("Solo el Super Usuario puede modificar empresas.", "error");
+    if (!puedeEscribir) return mostrarAviso(reglaTabla?.msg || "Sin permisos de escritura.", "error");
     editandoId = registro?.id || null;
     const tituloSingular =
       cfg.tituloSingular ||

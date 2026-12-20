@@ -78,8 +78,8 @@ const htmlFiles = fs
   .filter((f) => f.endsWith(".html"))
   .sort();
 
-test("smoke: existen las 23 páginas HTML en la raíz del repositorio", () => {
-  assert.equal(htmlFiles.length, 23, `Se esperaban 23 archivos HTML y se encontraron ${htmlFiles.length}`);
+test("smoke: existen las 24 páginas HTML en la raíz del repositorio", () => {
+  assert.equal(htmlFiles.length, 24, `Se esperaban 24 archivos HTML y se encontraron ${htmlFiles.length}`);
 });
 
 for (const file of htmlFiles) {
