@@ -11,7 +11,7 @@
 //   - SMTP_PORT (por defecto: 465)
 //   - SMTP_USER (correo de Google Workspace)
 //   - SMTP_PASS (contraseña de aplicación / App Password)
-//   - SMTP_FROM (opcional; por defecto: "Pctronic Proyectos <SMTP_USER>")
+//   - SMTP_FROM (opcional; por defecto: "Notificaciones PCtronic <SMTP_USER>")
 //   - APP_BASE_URL (opcional; para enlaces absolutos en correos)
 // ============================================================================
 
@@ -53,7 +53,7 @@ function leerConfigSmtp() {
   const port = Number(process.env.SMTP_PORT || 465) || 465;
   const user = (process.env.SMTP_USER || "").trim();
   const pass = (process.env.SMTP_PASS || "").trim();
-  const from = (process.env.SMTP_FROM || (user ? `Pctronic Proyectos <${user}>` : "")).trim();
+  const from = (process.env.SMTP_FROM || (user ? `Notificaciones PCtronic <${user}>` : "")).trim();
   return {
     configured: Boolean(user && pass),
     host,
