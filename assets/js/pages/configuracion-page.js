@@ -166,7 +166,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     jefe_comercial: "Administra todo el CRM y Pre-venta, consulta Suministros en solo lectura y registra Clientes en Terceros.",
     comercial: "Solo ve y gestiona sus propias oportunidades del CRM; consulta Suministros en solo lectura; registra Clientes en Terceros.",
     preventa: "Solo ve sus ofertas asignadas en Pre-venta (y carga documentación al ganar); registra Clientes en Terceros.",
-    director_proyectos: "Crea/asigna/modifica proyectos, aprueba compras, ve facturación y registra Contratistas y Proveedores en Terceros.",
+    director_proyectos: "Crea/asigna/modifica proyectos, apoya Pre-venta (ofertas asignadas), aprueba compras, ve facturación y registra Contratistas y Proveedores en Terceros.",
     proyectos: "Modifica solo sus proyectos asignados; consulta Compras y Facturación en solo lectura y registra Contratistas en Terceros.",
     jefe_compras: "Gestiona solicitudes, comparativos, órdenes de compra, suministros, consulta facturación y registra Proveedores en Terceros (sin acceso a Proyectos).",
     compras: "Gestiona solicitudes, comparativos, órdenes de compra, suministros y registra Proveedores en Terceros.",

@@ -191,7 +191,7 @@ const ROLES_CONFIG = {
   ),
   director_proyectos: construirRolConfig(
     "Director de Proyectos",
-    ["dashboard", "proyectos", "compras", "facturacion", "terceros", "suministros"],
+    ["dashboard", "proyectos", "ofertas", "compras", "facturacion", "terceros", "suministros"],
     false
   ),
   proyectos: construirRolConfig(
@@ -221,7 +221,7 @@ function normalizarRol(rolRaw) {
 
 window.PCT_FILTRAR_PERFILES_POR_FUNCION = function (perfiles, funcion, incluirIdActual = null) {
   const mapaRoles = {
-    preventa: ["preventa"],
+    preventa: ["preventa", "director_comercial", "director_proyectos"],
     comercial: ["comercial", "jefe_comercial", "director_comercial"],
     coordinador: ["proyectos", "director_proyectos"],
     aprobador: ["super_usuario", "directivo", "director_comercial", "director_proyectos"],
@@ -1007,9 +1007,9 @@ async function inicializarApp() {
     puedeReasignarCoordinador: ["super_usuario", "directivo", "director_proyectos"].includes(rolNorm),
     puedeVerTodoCRM: ["super_usuario", "directivo", "director_comercial", "jefe_comercial"].includes(rolNorm),
     puedeEditarCRM: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "comercial"].includes(rolNorm),
-    puedeVerPreventa: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "preventa"].includes(rolNorm),
+    puedeVerPreventa: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "preventa", "director_proyectos"].includes(rolNorm),
     puedeVerTodasOfertas: ["super_usuario", "directivo", "director_comercial", "jefe_comercial"].includes(rolNorm),
-    puedeEditarOfertas: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "preventa"].includes(rolNorm),
+    puedeEditarOfertas: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "preventa", "director_proyectos"].includes(rolNorm),
     puedeGestionarEmpresas: rolNorm === "super_usuario",
     puedeVerAuditoria: esSuperUsuario,
     puedeRegistrarClientes: ["super_usuario", "directivo", "director_comercial", "jefe_comercial", "comercial", "preventa"].includes(rolNorm),

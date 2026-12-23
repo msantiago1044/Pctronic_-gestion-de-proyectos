@@ -40,9 +40,9 @@
   const ETAPAS = {
     por_revisar: { label: "Por revisar / Contacto inicial", color: "bg-gray-400", badge: "bg-gray-100 text-gray-800" },
     prospecto: { label: "Contactado / Prospecto", color: "bg-slate-500", badge: "bg-slate-100 text-slate-800" },
-    visita: { label: "Visita / Levantamiento", color: "bg-indigo-500", badge: "bg-indigo-100 text-indigo-800" },
+    visita: { label: "Preforecast", color: "bg-indigo-500", badge: "bg-indigo-100 text-indigo-800" },
     cotizacion: { label: "En Oferta / Cotización", color: "bg-amber-500", badge: "bg-amber-100 text-amber-800" },
-    negociacion: { label: "Enviado al cliente / Seguimiento", color: "bg-blue-500", badge: "bg-blue-100 text-blue-800" },
+    negociacion: { label: "Forecast", color: "bg-blue-500", badge: "bg-blue-100 text-blue-800" },
     ganada: { label: "Cerrado ganado", color: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800" },
     perdida: { label: "Cerrado perdido", color: "bg-rose-500", badge: "bg-rose-100 text-rose-800" },
     descartada: { label: "Descartado", color: "bg-zinc-400", badge: "bg-zinc-100 text-zinc-700" },
@@ -1056,7 +1056,7 @@
         linkVerOferta.classList.toggle("inline-flex", puedeVerPreventa);
       } else {
         ofertaBadge.classList.add("hidden");
-        ofertaInfo.textContent = "Esta oportunidad se sincroniza automáticamente con Pre-venta al avanzar a Visita o Cotización.";
+        ofertaInfo.textContent = "Esta oportunidad se sincroniza automáticamente con Pre-venta al avanzar a Preforecast o Cotización.";
         btnEnviarPreventa.classList.toggle("hidden", !puedeEditarCRM);
         const btnVerPdf = document.getElementById("btn-crm-ver-pdf");
         if (btnVerPdf) {
@@ -1248,7 +1248,7 @@
         mensaje: `${profile?.nombre_completo || "Comercial"} marcó la oportunidad como Cerrado Ganado. Ya pueden cargar el Excel y documentación del proyecto.`,
         url: oferta?.id ? `ofertas.html?id=${oferta.id}` : `crm.html?id=${op.id}`,
         usuario_destino: preventaId,
-        rol_destino: preventaId ? [] : ["preventa"],
+        rol_destino: preventaId ? [] : ["preventa", "director_comercial", "director_proyectos"],
       });
     }
   }
@@ -1450,7 +1450,7 @@
             titulo: "Nueva solicitud de Pre-venta disponible",
             mensaje: `Se envió la oportunidad "${op.titulo}" a Ofertas Pre-venta.`,
             url: `ofertas.html?id=${encodeURIComponent(nuevaOferta.id)}`,
-            rol_destino: ["preventa"],
+            rol_destino: ["preventa", "director_comercial", "director_proyectos"],
           });
         }
       }
@@ -2169,7 +2169,7 @@
           mensaje: `La oportunidad ganada pasó a Proyectos.`,
           url: `proyecto-detalle.html?id=${proyectoId}`,
           usuario_destino: preventaNotifId,
-          rol_destino: preventaNotifId ? [] : ["preventa"],
+          rol_destino: preventaNotifId ? [] : ["preventa", "director_comercial", "director_proyectos"],
           proyecto_id: proyectoId,
         });
       }
@@ -2285,7 +2285,7 @@
         mensaje: `${profile?.nombre_completo || "Comercial"}: ${comentario}`,
         url: `ofertas.html?id=${ofertaDb.id}`,
         usuario_destino: preventaId,
-        rol_destino: preventaId ? [] : ["preventa", "super_usuario"],
+        rol_destino: preventaId ? [] : ["preventa", "director_comercial", "director_proyectos", "super_usuario"],
       });
     }
   }

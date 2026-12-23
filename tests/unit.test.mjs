@@ -616,3 +616,54 @@ test("sql/migracion_2026-12_reunion20_ajustes.sql: contiene ajustes clave de la 
   assert.match(sql, /compras_sol_update/i);
   assert.match(sql, /supabase_realtime/i);
 });
+
+test("crm.html y assets/js/crm.js: etapas renombradas a Preforecast y Forecast conservando claves internas", () => {
+  const crmHtml = fs.readFileSync(path.join(ROOT, "crm.html"), "utf8");
+  const crmJs = fs.readFileSync(path.join(ROOT, "assets/js/crm.js"), "utf8");
+
+  assert.match(crmJs, /visita:\s*\{\s*label:\s*"Preforecast"/);
+  assert.match(crmJs, /negociacion:\s*\{\s*label:\s*"Forecast"/);
+  assert.doesNotMatch(crmJs, /Visita \/ Levantamiento/);
+  assert.doesNotMatch(crmJs, /Enviado al cliente \/ Seguimiento/);
+
+  assert.match(crmHtml, /data-etapa="visita"/);
+  assert.match(crmHtml, /data-etapa="negociacion"/);
+  assert.match(crmHtml, /<option value="visita">3\. Preforecast<\/option>/);
+  assert.match(crmHtml, /<option value="negociacion">5\. Forecast<\/option>/);
+  assert.equal((crmHtml.match(/<option value="visita">3\. Preforecast<\/option>/g) || []).length, 2);
+  assert.equal((crmHtml.match(/<option value="negociacion">5\. Forecast<\/option>/g) || []).length, 2);
+  assert.doesNotMatch(crmHtml, /Visita \/ Levantamiento/);
+  assert.doesNotMatch(crmHtml, />Enviado al cliente</);
+});
+
+test("assets/js/layout.js: habilita Pre-venta y Ofertas para director_comercial y director_proyectos", () => {
+  const layoutJs = fs.readFileSync(path.join(ROOT, "assets/js/layout.js"), "utf8");
+
+  assert.match(
+    layoutJs,
+    /director_proyectos:\s*construirRolConfig\(\s*"Director de Proyectos",\s*\[[^\]]*"ofertas"[^\]]*\]/
+  );
+  assert.match(
+    layoutJs,
+    /preventa:\s*\["preventa",\s*"director_comercial",\s*"director_proyectos"\]/
+  );
+  assert.match(
+    layoutJs,
+    /puedeVerPreventa:\s*\[[^\]]*"director_proyectos"[^\]]*\]\.includes\(rolNorm\)/
+  );
+  assert.match(
+    layoutJs,
+    /puedeEditarOfertas:\s*\[[^\]]*"director_proyectos"[^\]]*\]\.includes\(rolNorm\)/
+  );
+});
+
+test("sql/migracion_2026-12_reunion22_crm_preventa.sql: RLS de preventa para directores y rol de José Julio", () => {
+  const sqlPath = path.join(ROOT, "sql/migracion_2026-12_reunion22_crm_preventa.sql");
+  assert.ok(fs.existsSync(sqlPath), "Debe existir la migración 2026-12_reunion22_crm_preventa.sql");
+  const sql = fs.readFileSync(sqlPath, "utf8");
+  assert.match(sql, /puede_editar_ofertas/i);
+  assert.match(sql, /director_proyectos/i);
+  assert.match(sql, /ofertas_select/i);
+  assert.match(sql, /ofertas_update/i);
+  assert.match(sql, /jose\.julio@pctronic\.com\.co/i);
+});
